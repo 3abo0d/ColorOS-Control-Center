@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="ColorOS Control Center (stage 1)">
+        <meta-data android:name="xposedmodule" android:value="true"/>
+        <meta-data android:name="xposeddescription" android:value="Stage 1: native FluidGlass rim + probe logs for ColorOS 16 SystemUI"/>
+        <meta-data android:name="xposedminversion" android:value="93"/>
+        <meta-data android:name="xposedscope" android:value="com.android.systemui"/>
+    </application>
+</manifest>
