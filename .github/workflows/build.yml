@@ -1,5 +1,7 @@
 name: build
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -10,11 +12,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.9 }
       - run: gradle assembleDebug --no-daemon
-      - name: Check dex and entry
+      - name: Verify entry and hook targets are in the dex
         run: |
+          set -e
           APK=$(ls build/outputs/apk/debug/*.apk | head -1)
-          unzip -p "$APK" assets/xposed_init
+          test "$(unzip -p "$APK" assets/xposed_init | tr -d '\r\n ')" = "cgx.coloros.Hook"
           unzip -p "$APK" classes.dex > /tmp/c.dex
-          "$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/dexdump" /tmp/c.dex | grep -E 'Class descriptor' | head -20
+          for s in onComponentCreated setQsVisible getFluidGlassBg com.oplus.systemui.qs.OplusQSContainerImpl com.oplusos.systemui.common.util.FluidGlassUtils 'cgx/coloros/Hook$Rim'; do
+            strings -n 6 /tmp/c.dex | grep -q -F "$s" && echo "ok: $s"
+          done
+          cp "$APK" ColorOS-CC-stage1.apk
       - uses: actions/upload-artifact@v4
-        with: { name: coloros-cc-apk, path: build/outputs/apk/debug/*.apk }
+        with: { name: coloros-cc-apk, path: ColorOS-CC-stage1.apk }
+      - name: Attach APK to release v0.1-stage1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload v0.1-stage1 ColorOS-CC-stage1.apk --clobber --repo "$GITHUB_REPOSITORY"
