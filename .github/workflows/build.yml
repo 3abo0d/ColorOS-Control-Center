@@ -22,9 +22,15 @@ jobs:
             strings -n 6 /tmp/c.dex | grep -q -F "$s" && echo "ok: $s"
           done
           cp "$APK" ColorOS-CC-stage1.apk
+          keytool -printcert -jarfile ColorOS-CC-stage1.apk | grep 'SHA256:' | head -1 | sed 's/^ *//' > /tmp/cert.txt
+          cat /tmp/cert.txt
       - uses: actions/upload-artifact@v4
         with: { name: coloros-cc-apk, path: ColorOS-CC-stage1.apk }
       - name: Attach APK to release v0.1-stage1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload v0.1-stage1 ColorOS-CC-stage1.apk --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Record signing cert in release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit v0.1-stage1 --notes "APK signing cert (must stay identical for in-place updates): $(cat /tmp/cert.txt)" --repo "$GITHUB_REPOSITORY"
