@@ -22,7 +22,7 @@ jobs:
             strings -n 6 /tmp/c.dex | grep -q -F "$s" && echo "ok: $s"
           done
           cp "$APK" ColorOS-CC-stage1.apk
-          keytool -printcert -jarfile ColorOS-CC-stage1.apk | grep 'SHA256:' | head -1 | sed 's/^ *//' > /tmp/cert.txt
+          "$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner" verify --print-certs ColorOS-CC-stage1.apk | grep -i 'SHA-256' | head -1 | sed 's/.*: //' > /tmp/cert.txt
           cat /tmp/cert.txt
       - uses: actions/upload-artifact@v4
         with: { name: coloros-cc-apk, path: ColorOS-CC-stage1.apk }
