@@ -53,7 +53,11 @@ public class Hook implements IXposedHookLoadPackage {
     static float rimDp = 1f, rimRadiusDp = 24f;
     static Set<Integer> skip = new HashSet<>();
 
-    static void log(String s) { XposedBridge.log("[CGX] " + s); }
+    static void log(String s) {
+        XposedBridge.log("[CGX] " + s);
+        for (int i = 0; i < s.length(); i += 3000)
+            android.util.Log.i("CGX", s.substring(i, Math.min(s.length(), i + 3000)));
+    }
 
     static String prop(String k, String def) {
         try {
@@ -89,6 +93,7 @@ public class Hook implements IXposedHookLoadPackage {
         try { hookProbe(cl); } catch (Throwable t) { log("hookProbe failed: " + t); }
         try { hookContainer(cl); } catch (Throwable t) { log("hookContainer failed: " + t); }
         try { hookRim(cl); } catch (Throwable t) { log("hookRim failed: " + t); }
+        try { hookSeparate(cl); } catch (Throwable t) { log("hookSeparate failed: " + t); }
     }
 
     // ---- 1. state report once the Oplus QS component exists ----
@@ -105,7 +110,7 @@ public class Hook implements IXposedHookLoadPackage {
         // first time the panel becomes visible: dump the (now populated) view tree
         XposedHelpers.findAndHookMethod(qs, "setQsVisible", boolean.class, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
-                if (!(Boolean) p.args[0] || dumps >= 2) return;
+                if (!(Boolean) p.args[0] || dumps >= 4) return;
                 new Handler(Looper.getMainLooper()).postDelayed(Hook::dumpTree, 1200);
             }
         });
@@ -137,7 +142,7 @@ public class Hook implements IXposedHookLoadPackage {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 qsRoot = new WeakReference<>((View) p.thisObject);
                 log("QS container inflated: " + p.thisObject.getClass().getName());
-                if (dumps < 2) new Handler(Looper.getMainLooper()).post(Hook::dumpTree);
+                if (dumps < 4) new Handler(Looper.getMainLooper()).post(Hook::dumpTree);
             }
         });
         log("hooked " + C_QSCONT);
@@ -146,7 +151,7 @@ public class Hook implements IXposedHookLoadPackage {
     static void dumpTree() {
         try {
             View root = qsRoot.get();
-            if (root == null || dumps >= 2) return;
+            if (root == null || dumps >= 4) return;
             dumps++;
             StringBuilder sb = new StringBuilder("viewtree #" + dumps + "\n");
             walk(root, 0, sb, new int[]{0});
@@ -155,7 +160,7 @@ public class Hook implements IXposedHookLoadPackage {
     }
 
     static void walk(View v, int d, StringBuilder sb, int[] n) {
-        if (n[0]++ > 260 || d > 8) return;
+        if (n[0]++ > 700 || d > 14) return;
         String id = "";
         try { if (v.getId() != View.NO_ID) id = " #" + v.getResources().getResourceEntryName(v.getId()); } catch (Throwable ignore) { id = " #" + v.getId(); }
         for (int i = 0; i < d; i++) sb.append("  ");
@@ -194,6 +199,55 @@ public class Hook implements IXposedHookLoadPackage {
             }
         });
         log("hooked " + C_FGRES);
+    }
+
+    // ---- 4. the separated Control Center: a QsPanelPlugin hosted by OplusPanelViewPager ----
+    static final String C_SCAN = "com.oplus.systemui.separate.OplusPanelPluginScanner";
+    static final String C_PAGER = "com.oplus.systemui.separate.OplusPanelViewPagerController";
+
+    static void hookSeparate(final ClassLoader cl) {
+        Class<?> scan = XposedHelpers.findClassIfExists(C_SCAN, cl);
+        if (scan == null) log("MISSING " + C_SCAN);
+        else {
+            XposedHelpers.findAndHookMethod(scan, "onPluginConnected",
+                    "com.android.systemui.plugins.qs.QsPanelPlugin", Context.class, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        Object plug = p.args[0]; Context c = (Context) p.args[1];
+                        StringBuilder sb = new StringBuilder("QsPanelPlugin connected: ");
+                        sb.append(plug.getClass().getName()).append(" loader=").append(plug.getClass().getClassLoader())
+                          .append(" ctxPkg=").append(c.getPackageName()).append('\n');
+                        for (Class<?> i : plug.getClass().getInterfaces()) sb.append("  implements ").append(i.getName()).append('\n');
+                        int n = 0;
+                        for (java.lang.reflect.Method m : plug.getClass().getDeclaredMethods()) {
+                            if (n++ > 80) break;
+                            sb.append("  m ").append(m.getReturnType().getSimpleName()).append(' ').append(m.getName())
+                              .append(java.util.Arrays.toString(m.getParameterTypes())).append('\n');
+                        }
+                        log(sb.toString());
+                    } catch (Throwable t) { log("plugin report: " + t); }
+                }
+            });
+            log("hooked " + C_SCAN);
+        }
+        Class<?> pg = XposedHelpers.findClassIfExists(C_PAGER, cl);
+        if (pg == null) { log("MISSING " + C_PAGER); return; }
+        XposedHelpers.findAndHookMethod(pg, "loadQSPanelView", boolean.class, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                try {
+                    Object v = XposedHelpers.callMethod(p.thisObject, "getQSPanelView");
+                    if (!(v instanceof View)) { log("loadQSPanelView: getQSPanelView=" + v); return; }
+                    View view = (View) v;
+                    qsRoot = new WeakReference<>(view);
+                    log("loadQSPanelView(" + p.args[0] + "): " + view.getClass().getName()
+                        + " parent=" + (view.getParent() == null ? "null" : view.getParent().getClass().getName()));
+                    Handler h = new Handler(Looper.getMainLooper());
+                    h.postDelayed(Hook::dumpTree, 600);
+                    h.postDelayed(Hook::dumpTree, 4000);
+                } catch (Throwable t) { log("loadQSPanelView: " + t); }
+            }
+        });
+        log("hooked " + C_PAGER);
     }
 
     /** Wraps a native glass background and strokes an iOS-style gradient rim over it. */
