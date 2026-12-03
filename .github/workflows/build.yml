@@ -33,4 +33,6 @@ jobs:
       - name: Record signing cert in release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v0.1-stage1 --notes "APK signing cert (must stay identical for in-place updates): $(cat /tmp/cert.txt)" --repo "$GITHUB_REPOSITORY"
+        run: |
+          CERT=$(cat /tmp/cert.txt)
+          gh release edit v0.1-stage1 --notes "APK signing cert (must stay identical for in-place updates) - $CERT" --repo "$GITHUB_REPOSITORY"
