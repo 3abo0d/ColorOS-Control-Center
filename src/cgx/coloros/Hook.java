@@ -16,6 +16,7 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.IXposedHookZygoteInit;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
@@ -37,7 +38,9 @@ import java.util.Set;
  *   debug.cgx.rim_radius_dp=24  max corner radius in dp
  *   debug.cgx.rim_skip=3,5   FluidGlassResourceUtil bg type ints to leave untouched
  */
-public class Hook implements IXposedHookLoadPackage {
+public class Hook implements IXposedHookLoadPackage, IXposedHookZygoteInit {
+    @Override public void initZygote(IXposedHookZygoteInit.StartupParam sp) { Fonts.modulePath = sp.modulePath; }
+
     static final String PKG = "com.android.systemui";
     static final String C_QSIMPL = "com.oplus.systemui.qs.OplusQSImpl";
     static final String C_QSCONT = "com.oplus.systemui.qs.OplusQSContainerImpl";
