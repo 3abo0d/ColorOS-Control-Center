@@ -110,7 +110,7 @@ public class Hook implements IXposedHookLoadPackage {
         // first time the panel becomes visible: dump the (now populated) view tree
         XposedHelpers.findAndHookMethod(qs, "setQsVisible", boolean.class, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
-                if (!(Boolean) p.args[0] || dumps >= 4) return;
+                if (!(Boolean) p.args[0] || dumps >= 1) return;
                 new Handler(Looper.getMainLooper()).postDelayed(Hook::dumpTree, 1200);
             }
         });
@@ -142,7 +142,7 @@ public class Hook implements IXposedHookLoadPackage {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 qsRoot = new WeakReference<>((View) p.thisObject);
                 log("QS container inflated: " + p.thisObject.getClass().getName());
-                if (dumps < 4) new Handler(Looper.getMainLooper()).post(Hook::dumpTree);
+                if (dumps < 1) new Handler(Looper.getMainLooper()).post(Hook::dumpTree);
             }
         });
         log("hooked " + C_QSCONT);
@@ -151,7 +151,7 @@ public class Hook implements IXposedHookLoadPackage {
     static void dumpTree() {
         try {
             View root = qsRoot.get();
-            if (root == null || dumps >= 4) return;
+            if (root == null || dumps >= 1) return;
             dumps++;
             StringBuilder sb = new StringBuilder("viewtree #" + dumps + "\n");
             walk(root, 0, sb, new int[]{0});
@@ -241,9 +241,9 @@ public class Hook implements IXposedHookLoadPackage {
                     qsRoot = new WeakReference<>(view);
                     log("loadQSPanelView(" + p.args[0] + "): " + view.getClass().getName()
                         + " parent=" + (view.getParent() == null ? "null" : view.getParent().getClass().getName()));
+                    Overlay.attach(p.thisObject, view, cl);
                     Handler h = new Handler(Looper.getMainLooper());
-                    h.postDelayed(Hook::dumpTree, 600);
-                    h.postDelayed(Hook::dumpTree, 4000);
+                    h.postDelayed(Hook::dumpTree, 2500);
                 } catch (Throwable t) { log("loadQSPanelView: " + t); }
             }
         });
