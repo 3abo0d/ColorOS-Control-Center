@@ -127,11 +127,38 @@ final class Overlay {
             for (View v : natives) v.setVisibility(View.INVISIBLE);
         }
 
-        void reload() { if (getWidth() > 0) build(getWidth()); }
+        int retries = 0;
+        final Runnable retryRun = new Runnable() {
+            @Override public void run() {
+                try {
+                    List<Object> t = readTiles();
+                    if (retries < 3 || !t.isEmpty()) Hook.log("overlay retry #" + retries + ": tiles=" + t.size() + " specs=" + specCount());
+                    if (!t.isEmpty() && getWidth() > 0) { build(getWidth()); return; }
+                } catch (Throwable th) { Hook.log("retry: " + th); }
+                scheduleRetry();
+            }
+        };
+
+        int specCount() {
+            try { return ((List<?>) XposedHelpers.callMethod(interactor, "getCurrentTilesSpecs")).size(); }
+            catch (Throwable t) { return -1; }
+        }
+
+        void scheduleRetry() {
+            if (retries >= 14) return;
+            retries++;
+            main.removeCallbacks(retryRun);
+            main.postDelayed(retryRun, 300L + 250L * retries);
+        }
+
+        void reload() { retries = 0; if (getWidth() > 0) build(getWidth()); }
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
-            if (w > 0 && w != builtW) build(w);
+            if (w > 0 && w != builtW) {
+                builtW = w;
+                post(new Runnable() { @Override public void run() { if (getWidth() > 0) build(getWidth()); } });
+            }
         }
 
         @Override protected void onAttachedToWindow() {
@@ -149,6 +176,7 @@ final class Overlay {
             super.onVisibilityAggregated(visible);
             try {
                 if (visible) {
+                    if (btns.isEmpty()) { retries = 0; scheduleRetry(); }
                     setListening(true);
                     refreshAll();
                     if (bright != null) bright.pull();
@@ -280,7 +308,9 @@ final class Overlay {
                 sv.addView(grid, new FrameLayout.LayoutParams(w, total));
                 addView(sv, new FrameLayout.LayoutParams(-1, -1));
                 refreshAll();
+                requestLayout();
                 if (isShown()) setListening(true);
+                if (btns.isEmpty()) scheduleRetry();
                 Hook.log("overlay built: w=" + w + " cell=" + cell + " tiles=" + btns.size());
             } catch (Throwable t) {
                 Hook.log("overlay build failed, restoring native panel: " + t);
