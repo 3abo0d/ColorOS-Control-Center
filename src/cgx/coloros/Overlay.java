@@ -3,7 +3,6 @@ package cgx.coloros;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.Context;
-import android.view.ContextThemeWrapper;
 import android.content.SharedPreferences;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -95,12 +94,6 @@ final class Overlay {
             root.addView(cc, new ViewGroup.LayoutParams(-1, -1));
             Hook.log("overlay attached over " + natives.size() + " native child(ren)");
         } catch (Throwable t) { Hook.log("overlay attach failed: " + t); }
-    }
-
-    // Follow the device's active system font (including ColorOS font settings).
-    static android.graphics.Typeface systemTypeface(boolean bold) {
-        return android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,
-                bold ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
     }
 
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
@@ -264,35 +257,6 @@ final class Overlay {
             if (getWidth() > 0) build(getWidth());
         }
 
-        AlertDialog.Builder dialogBuilder() {
-            Context themed = new ContextThemeWrapper(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
-            return new AlertDialog.Builder(themed);
-        }
-
-        void showEditMenuSafely() {
-            try {
-                if (!isAttachedToWindow() || getWindowToken() == null) {
-                    Hook.log("edit menu skipped: Control Center view has no attached window token");
-                    return;
-                }
-                final String[] actions = {"Choose visible tiles", "Reorder tiles", "Tile size & spacing", "Active tile colors"};
-                AlertDialog dialog = dialogBuilder().setTitle("Customize Control Center")
-                        .setItems(actions, (whichDialog, which) -> {
-                            post(() -> {
-                                try {
-                                    if (which == 0) showTileEditor();
-                                    else if (which == 1) showTileReorderDialog();
-                                    else if (which == 2) showSizingDialog();
-                                    else showAccentPicker();
-                                } catch (Throwable t) { Hook.log("edit action: " + t); }
-                            });
-                        }).setNegativeButton("Close", null).create();
-                dialog.show();
-            } catch (Throwable t) {
-                Hook.log("edit menu safely deferred/blocked: " + t);
-            }
-        }
-
         void showSizingDialog() {
             final Context c = getContext();
             final int savedSize = layoutPrefs().getInt("tile_unit_dp", REF_TILE_UNIT_DP);
@@ -336,7 +300,7 @@ final class Overlay {
                 @Override public void onStopTrackingTouch(SeekBar seek) { }
             });
 
-            dialogBuilder().setTitle("Apple-style grid sizing")
+            new AlertDialog.Builder(c).setTitle("Apple-style grid sizing")
                     .setView(panel)
                     .setPositiveButton("Apply", (dialog, which) -> {
                         layoutPrefs().edit()
@@ -359,7 +323,7 @@ final class Overlay {
             final String[] names = {"Automatic (per tile)", "iOS Blue", "Purple", "Green", "Orange", "Red", "Cyan"};
             final int[] colors = {0, 0xFF0A84FF, 0xFFBF5AF2, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFF64D2FF};
             try {
-                dialogBuilder().setTitle("Active tile color")
+                new AlertDialog.Builder(getContext()).setTitle("Active tile color")
                         .setItems(names, (dialog, which) -> {
                             layoutPrefs().edit().putInt("accent_override", colors[which]).apply();
                             refreshAll();
@@ -385,7 +349,7 @@ final class Overlay {
                     labels[i] = tile == null ? order.get(i) : displayName(tile);
                     checked[i] = visibleSet.contains(order.get(i));
                 }
-                dialogBuilder()
+                new AlertDialog.Builder(getContext())
                         .setTitle("Choose visible tiles")
                         .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
                         .setPositiveButton("Save", (dialog, which) -> {
@@ -415,7 +379,7 @@ final class Overlay {
                     Object tile = bySpec.get(order.get(i));
                     labels[i] = (i + 1) + ". " + (tile == null ? order.get(i) : displayName(tile));
                 }
-                dialogBuilder().setTitle("Reorder tiles")
+                new AlertDialog.Builder(getContext()).setTitle("Reorder tiles")
                         .setItems(labels, (dialog, which) -> showTileMoveOptions(order, which))
                         .setNeutralButton("Reset order", (dialog, which) -> {
                             layoutPrefs().edit().remove(PREF_TILE_ORDER).apply();
@@ -428,7 +392,7 @@ final class Overlay {
         void showTileMoveOptions(final List<String> order, final int selected) {
             try {
             final String[] actions = {"Move up", "Move down", "Move to top", "Move to bottom"};
-            dialogBuilder()
+            new AlertDialog.Builder(getContext())
                     .setTitle(order.get(selected))
                     .setItems(actions, (dialog, action) -> {
                         int target = selected;
@@ -466,7 +430,7 @@ final class Overlay {
         }
 
         void scheduleRetry() {
-            if (retries >= 14) return;
+            if (retries >= 40) return;
             retries++;
             main.removeCallbacks(retryRun);
             main.postDelayed(retryRun, 300L + 250L * retries);
@@ -502,7 +466,7 @@ final class Overlay {
             super.onVisibilityAggregated(visible);
             try {
                 if (visible) {
-                    if (btns.isEmpty()) { retries = 0; scheduleRetry(); }
+                    if (btns.isEmpty() && retries == 0) scheduleRetry();
                     setListening(true);
                     refreshAll();
                     if (bright != null) bright.pull();
@@ -553,7 +517,10 @@ final class Overlay {
                 if (w <= 0) return;
                 List<Object> allTiles = readTiles();
                 if (allTiles.isEmpty()) {
-                    if (!ready) Hook.log("overlay build deferred: ColorOS has not populated QSTiles yet");
+                    // Never replace a working panel with an empty overlay. ColorOS can
+                    // briefly return an empty QSTile list while the separated panel reloads.
+                    if (!ready) restoreNativeVisibility();
+                    Hook.log("overlay build deferred: QSTiles temporarily empty; preserving current panel");
                     scheduleRetry();
                     return;
                 }
@@ -595,7 +562,7 @@ final class Overlay {
                 date.setText(new SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(new Date()));
                 date.setTextColor(Color.WHITE);
                 date.setTextSize(18);
-                date.setTypeface(systemTypeface(true));
+                date.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD));
                 date.setGravity(Gravity.CENTER_VERTICAL);
                 grid.addView(date, lp(M, top, layoutW / 2, headH));
                 int gb = Math.round(40 * d);
@@ -607,7 +574,7 @@ final class Overlay {
                     @Override public void onClick(View v) {
                         try {
                             final String[] options = {"Manage tiles", "Reorder tiles", "Tile size & spacing", "Accent color", "Open Android settings"};
-                            dialogBuilder().setTitle("Control Center")
+                            new AlertDialog.Builder(c).setTitle("Control Center")
                                     .setItems(options, (dialog, which) -> {
                                         if (which == 0) showTileEditor();
                                         else if (which == 1) showTileReorderDialog();
@@ -628,7 +595,16 @@ final class Overlay {
                 edit.setBackground(new GlassBg(0x16FFFFFF, -1));
                 edit.setPadding(gb / 4, gb / 4, gb / 4, gb / 4);
                 edit.setContentDescription("Edit Control Center layout, tiles and colors");
-                edit.setOnClickListener(v -> showEditMenuSafely());
+                edit.setOnClickListener(v -> {
+                    final String[] actions = {"Choose visible tiles", "Reorder tiles", "Tile size & spacing", "Active tile colors"};
+                    new AlertDialog.Builder(c).setTitle("Customize Control Center")
+                            .setItems(actions, (dialog, which) -> {
+                                if (which == 0) showTileEditor();
+                                else if (which == 1) showTileReorderDialog();
+                                else if (which == 2) showSizingDialog();
+                                else showAccentPicker();
+                            }).show();
+                });
                 grid.addView(edit, lp(layoutW - M - 2 * gb - dp(c, 8), top + (headH - gb) / 2, gb, gb));
 
                 int y0 = top + headH + Math.round(8 * d);
@@ -981,7 +957,7 @@ final class Overlay {
             setClickable(true);
             setFocusable(true);
             setContentDescription("Open expanded music player");
-            setOnClickListener(v -> showExpandedPlayer());
+            setOnClickListener(v -> openPlayerApp());
             int pad = dp(c, 12), as = dp(c, 44);
             art = new ImageView(c);
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -994,7 +970,7 @@ final class Overlay {
             addView(art, pos(pad, pad, as, as));
             title = new TextView(c);
             title.setTextColor(Color.WHITE); title.setTextSize(14); title.setSingleLine(true);
-            title.setTypeface(systemTypeface(true));
+            title.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD));
             title.setEllipsize(TextUtils.TruncateAt.END);
             addView(title, pos(pad, pad + as + dp(c, 5), w - 2 * pad, dp(c, 20)));
             sub = new TextView(c);
@@ -1148,7 +1124,7 @@ final class Overlay {
                 panel.addView(expandedArt, new LinearLayout.LayoutParams(artSize, artSize));
                 expandedTitle = new TextView(c);
                 expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(20);
-                expandedTitle.setTypeface(systemTypeface(true));
+                expandedTitle.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD));
                 expandedTitle.setGravity(Gravity.CENTER); expandedTitle.setSingleLine(true);
                 expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(c, 30)); tp.topMargin = dp(c, 14);
