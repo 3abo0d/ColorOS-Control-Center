@@ -17,6 +17,7 @@ final class Lucide {
     static final Pattern WORK = Pattern.compile("(^|[^a-z])work([^a-z]|$)");
     static final Pattern PIN = Pattern.compile("(^|[^a-z])pin([^a-z]|$)");
     static {
+        D.put("music", "M 2 10 L 2 13 M 6 6 L 6 17 M 10 3 L 10 21 M 14 8 L 14 15 M 18 5 L 18 18 M 22 10 L 22 13");
         D.put("wifi", "M 12 20 L 12.01 20 M 2 8.82 C 3.822 7.19 6.015 6.031 8.387 5.442 C 10.76 4.853 13.24 4.853 15.613 5.442 C 17.985 6.031 20.178 7.19 22 8.82 M 5 12.859 C 6.237 11.646 7.769 10.775 9.444 10.333 C 11.119 9.89 12.881 9.89 14.556 10.333 C 16.231 10.775 17.763 11.646 19 12.859 M 8.5 16.429 C 9.119 15.823 9.884 15.387 10.722 15.166 C 11.56 14.944 12.44 14.944 13.278 15.166 C 14.116 15.387 14.881 15.823 15.5 16.429");
         D.put("bluetooth", "M 7 7 L 17 17 L 12 22 L 12 2 L 17 7 L 7 17");
         D.put("plane", "M 17.8 19.2 L 16 11 L 19.5 7.5 C 21 6 21.5 4 21 3 C 20 2.5 18 3 16.5 4.5 L 13 8 L 4.8 6.2 C 4.3 6.1 3.9 6.3 3.7 6.7 L 3.4 7.2 C 3.2 7.7 3.3 8.2 3.7 8.5 L 9 12 L 7 15 L 4 15 L 3 16 L 6 18 L 8 21 L 9 20 L 9 17 L 12 15 L 15.5 20.3 C 15.8 20.7 16.3 20.8 16.8 20.6 L 17.3 20.4 C 17.7 20.1 17.9 19.7 17.8 19.2");
@@ -132,7 +133,7 @@ final class Lucide {
         final int color;
         V(Context c, String name, int color) { super(c); this.name = name; this.color = color; }
         @Override protected void onDraw(Canvas c) {
-            draw(c, name, getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) * 0.75f, color);
+            Lucide.draw(c, name, getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) * 0.75f, color);
         }
     }
 }

@@ -458,6 +458,237 @@ final class Overlay {
             } catch (Throwable t) { Hook.log("tile move dialog: " + t); }
         }
 
+        // ---------------------------------------------------------------- edit mode + pages
+        boolean editing;
+        View page;
+        Runnable pageClosed;
+        final List<TileBtn> extra = new ArrayList<>();
+        List<Object> connTiles = new ArrayList<>();
+        List<Object> lowerSnapshot = new ArrayList<>();
+        final List<android.animation.Animator> wobbles = new ArrayList<>();
+        int gM, gBaseY, gStep, gRowH, gCell;
+        final Runnable rebuildRun = new Runnable() { @Override public void run() { if (getWidth() > 0) build(getWidth()); } };
+
+        int animLevel() { return layoutPrefs().getInt("anim_level", 2); }
+
+        void cancelWobbles() {
+            for (android.animation.Animator a : wobbles) { try { a.cancel(); } catch (Throwable ignore) { } }
+            wobbles.clear();
+        }
+
+        void wobble(View v) {
+            if (animLevel() == 0) return;
+            try {
+                android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofFloat(v, "rotation", -1.8f, 1.8f);
+                a.setDuration(105L + (long) (Math.random() * 60));
+                a.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+                a.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                a.start();
+                wobbles.add(a);
+            } catch (Throwable ignore) { }
+        }
+
+        void dropPage() {
+            page = null;
+            Runnable r = pageClosed;
+            pageClosed = null;
+            if (r != null) { try { r.run(); } catch (Throwable ignore) { } }
+        }
+
+        void closePage() {
+            final View p = page;
+            if (p == null) return;
+            dropPage();
+            if (animLevel() > 0) {
+                p.animate().alpha(0f).scaleX(0.95f).scaleY(0.95f).setDuration(170L)
+                        .withEndAction(new Runnable() { @Override public void run() { removeView(p); } }).start();
+            } else removeView(p);
+        }
+
+        void showPage(View v) {
+            closePage();
+            page = v;
+            addView(v, new FrameLayout.LayoutParams(-1, -1));
+            if (animLevel() > 0) {
+                v.setAlpha(0f); v.setScaleX(1.06f); v.setScaleY(1.06f);
+                v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            }
+        }
+
+        void showConnectivityPage() {
+            try {
+                if (page != null || connTiles.isEmpty() || editing) return;
+                final Context c = getContext();
+                final float d = c.getResources().getDisplayMetrics().density;
+                FrameLayout pg = new FrameLayout(c);
+                pg.setBackgroundColor(0xB30B0B10);
+                pg.setClickable(true);
+                pg.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { closePage(); } });
+                int n = Math.min(6, connTiles.size());
+                int dia = Math.round(86 * d), gap = Math.round(22 * d), labelH = Math.round(24 * d);
+                int cols = 3, rows = (n + cols - 1) / cols;
+                int bw = cols * dia + (cols - 1) * gap, bh = rows * (dia + labelH) + (rows - 1) * gap;
+                int padC = Math.round(26 * d);
+                FrameLayout box = new FrameLayout(c);
+                box.addView(new GlassView(c, 0x26FFFFFF, Math.round(38 * d)), new FrameLayout.LayoutParams(bw + 2 * padC, bh + 2 * padC));
+                for (int i = 0; i < n; i++) {
+                    int x = padC + (i % cols) * (dia + gap), y = padC + (i / cols) * (dia + labelH + gap);
+                    TileBtn b = new TileBtn(c, cl, connTiles.get(i), dia);
+                    box.addView(b, lp(x, y, dia, dia));
+                    TextView tv = new TextView(c);
+                    tv.setTextColor(0xE6FFFFFF); tv.setTextSize(12); tv.setTypeface(Fonts.medium(c));
+                    tv.setGravity(Gravity.CENTER_HORIZONTAL); tv.setSingleLine(true); tv.setEllipsize(TextUtils.TruncateAt.END);
+                    b.labelView = tv;
+                    box.addView(tv, lp(x - Math.round(6 * d), y + dia + Math.round(4 * d), dia + Math.round(12 * d), labelH));
+                    extra.add(b);
+                }
+                TextView title = new TextView(c);
+                title.setText("Connectivity"); title.setTextColor(Color.WHITE); title.setTextSize(20); title.setTypeface(Fonts.semi(c));
+                FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                tp.topMargin = Math.round(150 * d);
+                pg.addView(title, tp);
+                pg.addView(box, new FrameLayout.LayoutParams(bw + 2 * padC, bh + 2 * padC, Gravity.CENTER));
+                showPage(pg);
+                refreshAll();
+            } catch (Throwable t) { Hook.log("connectivity page: " + t); }
+        }
+
+        java.util.LinkedHashSet<String> visibleSpecs(List<Object> tiles) {
+            java.util.LinkedHashSet<String> v = new java.util.LinkedHashSet<>();
+            if (!layoutPrefs().contains(PREF_TILE_VISIBLE)) { for (Object t : tiles) v.add(specOf(t)); }
+            else for (String sp : layoutPrefs().getString(PREF_TILE_VISIBLE, "").split("\\|")) if (!sp.isEmpty()) v.add(sp);
+            return v;
+        }
+
+        void saveVisible(java.util.Set<String> v) {
+            StringBuilder sb = new StringBuilder();
+            for (String sp : v) {
+                if (sp == null || sp.isEmpty()) continue;
+                if (sb.length() > 0) sb.append('|');
+                sb.append(sp.replace("|", ""));
+            }
+            layoutPrefs().edit().putString(PREF_TILE_VISIBLE, sb.toString()).apply();
+            if (getWidth() > 0) build(getWidth());
+        }
+
+        void reorderLower(int from, int to) {
+            List<String> lower = new ArrayList<>();
+            for (Object t : lowerSnapshot) lower.add(specOf(t));
+            String moved = lower.remove(from);
+            lower.add(to, moved);
+            List<String> out = new ArrayList<>();
+            for (String sp : currentTileOrder(readTiles())) if (!lower.contains(sp)) out.add(sp);
+            out.addAll(lower);
+            saveOrder(out);
+        }
+
+        void setupEdit(final FrameLayout grid, final TileBtn b, final int index) {
+            final Context c = getContext();
+            b.editMode = true;
+            wobble(b);
+            final int x = gM + (index % 4) * gStep, y = gBaseY + (index / 4) * gRowH;
+            final String spec = specOf(b.tile);
+            TextView badge = new TextView(c);
+            badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
+            badge.setTypeface(Fonts.semi(c)); badge.setGravity(Gravity.CENTER);
+            badge.setBackground(new GlassBg(0xFF48484A, -1));
+            badge.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    java.util.Set<String> vs = visibleSpecs(readTiles());
+                    vs.remove(spec);
+                    saveVisible(vs);
+                }
+            });
+            grid.addView(badge, lp(x - dp(c, 4), y - dp(c, 4), dp(c, 24), dp(c, 24)));
+            final float[] down = new float[2];
+            b.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    int a = e.getActionMasked();
+                    if (a == MotionEvent.ACTION_DOWN) {
+                        down[0] = e.getRawX(); down[1] = e.getRawY();
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                        v.bringToFront();
+                        v.animate().cancel();
+                        v.animate().scaleX(1.12f).scaleY(1.12f).setDuration(120L).start();
+                        return true;
+                    }
+                    float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
+                    if (a == MotionEvent.ACTION_MOVE) {
+                        v.setTranslationX(dx); v.setTranslationY(dy);
+                        if (b.labelView != null) { b.labelView.setTranslationX(dx); b.labelView.setTranslationY(dy); }
+                        return true;
+                    }
+                    if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                        int n = lowerSnapshot.size();
+                        int col = Math.max(0, Math.min(3, Math.round((x + dx - gM) / (float) gStep)));
+                        int row = Math.max(0, Math.round((y + dy - gBaseY) / (float) gRowH));
+                        int target = Math.max(0, Math.min(n - 1, row * 4 + col));
+                        if (a == MotionEvent.ACTION_UP && target != index && Math.abs(dx) + Math.abs(dy) > dp(c, 12)) {
+                            reorderLower(index, target);
+                        } else {
+                            v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(220L).start();
+                            if (b.labelView != null) b.labelView.animate().translationX(0f).translationY(0f).setDuration(220L).start();
+                        }
+                    }
+                    return true;
+                }
+            });
+        }
+
+        void addPlusSlot(FrameLayout grid, int idx, final List<Object> allTiles) {
+            final Context c = getContext();
+            int x = gM + (idx % 4) * gStep, y = gBaseY + (idx / 4) * gRowH;
+            FrameLayout f = new FrameLayout(c);
+            f.setBackground(new GlassBg(0x12FFFFFF, -1));
+            int ps = Math.round(gCell * 0.5f);
+            FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(ps, ps);
+            pp.gravity = Gravity.CENTER;
+            f.addView(new Lucide.V(c, "plus", 0xCCFFFFFF), pp);
+            f.setClickable(true);
+            f.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showAddTiles(allTiles); } });
+            grid.addView(f, lp(x, y, gCell, gCell));
+            TextView tv = new TextView(c);
+            tv.setText("Add"); tv.setTextColor(0xBFFFFFFF); tv.setTextSize(11); tv.setTypeface(Fonts.medium(c));
+            tv.setGravity(Gravity.CENTER_HORIZONTAL); tv.setSingleLine(true);
+            grid.addView(tv, lp(x - dp(c, 4), y + gCell + dp(c, 3), gCell + dp(c, 8), dp(c, 20)));
+        }
+
+        void showAddTiles(List<Object> allTiles) {
+            try {
+                final java.util.Set<String> vis = visibleSpecs(allTiles);
+                final List<String> specs = new ArrayList<>();
+                final List<String> names = new ArrayList<>();
+                for (Object t : allTiles) {
+                    String sp = specOf(t);
+                    if (!vis.contains(sp) && !specs.contains(sp)) { specs.add(sp); names.add(displayName(t)); }
+                }
+                if (specs.isEmpty()) {
+                    new Dlg(getContext()).setTitle("Add tiles")
+                            .setMessage("All available tiles are already on your Control Center.")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                final boolean[] checked = new boolean[specs.size()];
+                new Dlg(getContext()).setTitle("Add tiles")
+                        .setMultiChoiceItems(names.toArray(new String[0]), checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+                        .setPositiveButton("Add", (dialog, which) -> {
+                            for (int i = 0; i < checked.length; i++) if (checked[i]) vis.add(specs.get(i));
+                            saveVisible(vis);
+                        })
+                        .setNegativeButton("Cancel", null).show();
+            } catch (Throwable t) { Hook.log("add tiles: " + t); }
+        }
+
+        void refreshExtras() {
+            for (TileBtn b : new ArrayList<>(extra)) {
+                try {
+                    Object st = XposedHelpers.callMethod(b.tile, "getState");
+                    if (st != null) b.apply(st);
+                } catch (Throwable t) { /* not ready */ }
+            }
+        }
+
         int retries = 0;
         final Runnable retryRun = new Runnable() {
             @Override public void run() {
@@ -520,6 +751,8 @@ final class Overlay {
                     if (vol != null) vol.pull();
                     if (media != null) media.start();
                 } else {
+                    closePage();
+                    if (editing) { editing = false; cancelWobbles(); main.post(rebuildRun); }
                     setListening(false);
                     if (media != null) media.stop();
                 }
@@ -577,6 +810,9 @@ final class Overlay {
                 builtW = w;
                 removeAllViews();
                 btns.clear();
+                extra.clear();
+                cancelWobbles();
+                dropPage();
                 final Context c = getContext();
                 float d = c.getResources().getDisplayMetrics().density;
                 int M = dp(c, 14);
@@ -638,11 +874,12 @@ final class Overlay {
                     }
                 });
                 grid.addView(gear, lp(layoutW - M - gb, top + (headH - gb) / 2, gb, gb));
-                Glyph edit = new Glyph(c, Glyph.EDIT, Color.WHITE);
+                Glyph edit = new Glyph(c, editing ? Glyph.CHECK : Glyph.EDIT, Color.WHITE);
                 edit.setBackground(new GlassBg(0x16FFFFFF, -1));
                 edit.setPadding(gb / 4, gb / 4, gb / 4, gb / 4);
                 edit.setContentDescription("Edit Control Center layout, tiles and colors");
-                edit.setOnClickListener(v -> {
+                edit.setOnClickListener(v -> { editing = !editing; closePage(); build(getWidth()); });
+                edit.setOnLongClickListener(v -> {
                     final String[] actions = {"Choose visible tiles", "Reorder tiles", "Tile size & spacing", "Active tile colors", "Motion & feel"};
                     new Dlg(c).setTitle("Customize Control Center")
                             .setItems(actions, (dialog, which) -> {
@@ -652,6 +889,7 @@ final class Overlay {
                                 else if (which == 3) showAccentPicker();
                                 else showMotionPicker();
                             }).show();
+                    return true;
                 });
                 grid.addView(edit, lp(layoutW - M - 2 * gb - dp(c, 8), top + (headH - gb) / 2, gb, gb));
 
@@ -662,15 +900,21 @@ final class Overlay {
                 int B = 2 * cell + G;
                 GlassView block = new GlassView(c, 0x20FFFFFF, Math.round(30 * d));
                 grid.addView(block, lp(M, y0, B, B));
+                block.setOnLongClickListener(v -> { showConnectivityPage(); return true; });
                 Object[] q = new Object[]{take(pool, "airplane", "flight"), take(pool, "cell", "mobile", "sim", "data"),
                                  take(pool, "wifi", "wlan"), take(pool, "bt", "bluetooth")};
                 for (int i = 0; i < 4; i++) if (q[i] == null) q[i] = any(pool);
+                connTiles.clear();
+                for (Object o : q) if (o != null) connTiles.add(o);
+                for (String k : new String[]{"hotspot", "tether", "nfc", "location"})
+                    for (Object o : allTiles) if (specOf(o).contains(k) && !connTiles.contains(o)) { connTiles.add(o); break; }
                 int qd = Math.round(B / 2f * 0.70f);
                 for (int i = 0; i < 4; i++) {
                     if (q[i] == null) continue;
                     int qx = M + (i % 2) * (B / 2) + (B / 2 - qd) / 2;
                     int qy = y0 + (i / 2) * (B / 2) + (B / 2 - qd) / 2;
-                    addTile(grid, q[i], qx, qy, qd, false, c);
+                    TileBtn qb = addTile(grid, q[i], qx, qy, qd, false, c);
+                    qb.onLong = new Runnable() { @Override public void run() { showConnectivityPage(); } };
                 }
                 media = null;
                 try {
@@ -697,12 +941,17 @@ final class Overlay {
                 int rowH = cell + G + labelH;
                 int baseY = y0 + 4 * step;
                 int idx = 0;
+                gM = M; gBaseY = baseY; gStep = step; gRowH = rowH; gCell = cell;
+                lowerSnapshot = new ArrayList<>(pool);
                 for (Object t : pool) {
                     int x = M + (idx % 4) * step, y = baseY + (idx / 4) * rowH;
                     TileBtn b = addTile(grid, t, x, y, cell, true, c);
+                    if (editing) setupEdit(grid, b, idx);
                     idx++;
                 }
-                int rows = (pool.size() + 3) / 4;
+                int slots = pool.size();
+                if (editing) { addPlusSlot(grid, idx, allTiles); slots++; }
+                int rows = (slots + 3) / 4;
                 int total = baseY + rows * rowH + Math.round(140 * d);
                 FrameLayout.LayoutParams gridParams = new FrameLayout.LayoutParams(layoutW, total, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
                 sv.addView(grid, gridParams);
@@ -739,6 +988,7 @@ final class Overlay {
         }
 
         void refreshAll() {
+            refreshExtras();
             for (Map.Entry<Object, TileBtn> e : btns.entrySet()) {
                 try {
                     Object st = XposedHelpers.callMethod(e.getKey(), "getState");
@@ -794,6 +1044,8 @@ final class Overlay {
         final ImageView icon;
         TextView labelView;
         final Object tile;
+        boolean editMode;
+        Runnable onLong;
 
         TileBtn(Context c, final ClassLoader cl, final Object tile, int dia) {
             super(c);
@@ -823,20 +1075,17 @@ final class Overlay {
                 }
             });
             setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { tileCall(cl, tile, "click"); }
+                @Override public void onClick(View v) { if (!editMode) tileCall(cl, tile, "click"); }
             });
             setOnLongClickListener(new View.OnLongClickListener() {
-                @Override public boolean onLongClick(View v) { tileCall(cl, tile, "longClick"); return true; }
+                @Override public boolean onLongClick(View v) {
+                    if (editMode) return true;
+                    if (onLong != null) { onLong.run(); return true; }
+                    tileCall(cl, tile, "longClick"); return true;
+                }
             });
         }
 
-        @Override public boolean onTouchEvent(MotionEvent e) {
-            int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) animate().cancel();
-            if (a == MotionEvent.ACTION_DOWN) animate().scaleX(0.92f).scaleY(0.92f).setDuration(110).start();
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) animate().scaleX(1f).scaleY(1f).setDuration(190).start();
-            return super.onTouchEvent(e);
-        }
 
         void apply(Object st) {
             int state = 1;
@@ -854,7 +1103,10 @@ final class Overlay {
             bg.setFill(active ? activeColor : 0x0EFFFFFF);
             setAlpha(state == 0 ? 0.42f : 1f);
 
-            Drawable dr = SpecIcon.supports(spec) ? new SpecIcon(spec) : null;
+            String lab = "";
+            try { Object l0 = XposedHelpers.getObjectField(st, "label"); if (l0 != null) lab = String.valueOf(l0).toLowerCase(Locale.ROOT); } catch (Throwable ignore) { }
+            final String key = spec + " " + lab;
+            Drawable dr = SpecIcon.supports(key) ? new SpecIcon(key) : null;
             try {
                 if (dr == null) {
                 Object ic = XposedHelpers.getObjectField(st, "icon");
@@ -873,7 +1125,7 @@ final class Overlay {
             } catch (Throwable t) {
                 Hook.log("tile icon fallback " + spec + ": " + t.getClass().getSimpleName());
             }
-            if (dr == null) dr = new SpecIcon(spec);
+            if (dr == null) dr = new SpecIcon(key);
             icon.setImageDrawable(dr);
             icon.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
             if (labelView != null) {
@@ -1041,6 +1293,7 @@ final class Overlay {
         final Glyph prev, play, next;
         MediaController mc;
         AlertDialog expandedDialog;
+        View expandedPage;
         ImageView expandedArt;
         TextView expandedTitle, expandedSub, expandedTime;
         SeekBar expandedSeek;
@@ -1051,7 +1304,7 @@ final class Overlay {
         final Runnable sessionPoll = new Runnable() {
             @Override public void run() {
                 try { refresh(); } catch (Throwable t) { Hook.log("media poll: " + t); }
-                handler.postDelayed(this, 1800L);
+                handler.postDelayed(this, expandedPage != null ? 500L : 1800L);
             }
         };
         final MediaController.Callback cb = new MediaController.Callback() {
@@ -1066,7 +1319,7 @@ final class Overlay {
             setClickable(true);
             setFocusable(true);
             setContentDescription("Open expanded music player");
-            setOnClickListener(v -> openPlayerApp());
+            setOnClickListener(v -> showExpandedPlayer());
             int pad = dp(c, 12), as = dp(c, 44);
             art = new ImageView(c);
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1218,56 +1471,80 @@ final class Overlay {
             } catch (Throwable t) { Hook.log("media app launch: " + t); }
         }
 
+        CC findCC() {
+            android.view.ViewParent p = getParent();
+            while (p != null) { if (p instanceof CC) return (CC) p; p = p.getParent(); }
+            return null;
+        }
+
+        void clearExpanded() {
+            expandedPage = null; expandedArt = null; expandedTitle = null; expandedSub = null;
+            expandedSeek = null; expandedTime = null; expandedPlay = null; userSeeking = false;
+        }
+
+        static void tintSeek(SeekBar s) {
+            s.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+            s.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x4DFFFFFF));
+            s.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        }
+
         void showExpandedPlayer() {
             try {
+                if (expandedPage != null) return;
+                final CC host = findCC();
+                if (host == null) { openPlayerApp(); return; }
                 refresh();
-                Context c = getContext();
-                int pad = dp(c, 20);
-                LinearLayout panel = new LinearLayout(c);
-                panel.setOrientation(LinearLayout.VERTICAL);
-                panel.setGravity(Gravity.CENTER_HORIZONTAL);
-                panel.setPadding(pad, pad, pad, pad);
+                final Context c = getContext();
+                final float d = c.getResources().getDisplayMetrics().density;
+                int hostW = host.getWidth() > 0 ? host.getWidth() : Math.round(360 * d);
+                final FrameLayout pg = new FrameLayout(c);
+                pg.setBackgroundColor(0xF2101014);
+                pg.setClickable(true);
+                LinearLayout col = new LinearLayout(c);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setGravity(Gravity.CENTER_HORIZONTAL);
+                int side = Math.round(28 * d);
+                col.setPadding(side, Math.round(48 * d), side, Math.round(36 * d));
+                pg.addView(col, new FrameLayout.LayoutParams(-1, -1));
+
+                Lucide.V close = new Lucide.V(c, "chevron-down", 0xCCFFFFFF);
+                close.setOnClickListener(v -> host.closePage());
+                col.addView(close, new LinearLayout.LayoutParams(Math.round(56 * d), Math.round(44 * d)));
+                col.addView(new View(c), new LinearLayout.LayoutParams(1, 0, 1f));
+
+                int artSize = Math.min(hostW - 2 * side, Math.round(340 * d));
                 expandedArt = new ImageView(c);
                 expandedArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                int artSize = dp(c, 190);
-                panel.addView(expandedArt, new LinearLayout.LayoutParams(artSize, artSize));
+                expandedArt.setBackgroundColor(0x22FFFFFF);
+                expandedArt.setClipToOutline(true);
+                final int rad = Math.round(28 * d);
+                expandedArt.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), rad); }
+                });
+                col.addView(expandedArt, new LinearLayout.LayoutParams(artSize, artSize));
+
                 expandedTitle = new TextView(c);
-                expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(20);
-                expandedTitle.setTypeface(Fonts.semi(getContext()));
-                expandedTitle.setGravity(Gravity.CENTER); expandedTitle.setSingleLine(true);
-                expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(c, 30)); tp.topMargin = dp(c, 14);
-                panel.addView(expandedTitle, tp);
+                expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(24); expandedTitle.setTypeface(Fonts.semi(c));
+                expandedTitle.setSingleLine(true); expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(artSize, Math.round(34 * d));
+                tp.topMargin = Math.round(26 * d);
+                col.addView(expandedTitle, tp);
                 expandedSub = new TextView(c);
-                expandedSub.setTextColor(0xCCFFFFFF); expandedSub.setTextSize(14); expandedSub.setTypeface(Fonts.regular(c));
-                expandedSub.setGravity(Gravity.CENTER); expandedSub.setSingleLine(true);
-                expandedSub.setEllipsize(TextUtils.TruncateAt.END);
-                panel.addView(expandedSub, new LinearLayout.LayoutParams(-1, dp(c, 24)));
+                expandedSub.setTextColor(0xB3FFFFFF); expandedSub.setTextSize(16); expandedSub.setTypeface(Fonts.regular(c));
+                expandedSub.setSingleLine(true); expandedSub.setEllipsize(TextUtils.TruncateAt.END);
+                col.addView(expandedSub, new LinearLayout.LayoutParams(artSize, Math.round(26 * d)));
+
                 expandedSeek = new SeekBar(c);
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(c, 36)); sp.topMargin = dp(c, 8);
-                panel.addView(expandedSeek, sp);
+                tintSeek(expandedSeek);
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(artSize + Math.round(24 * d), Math.round(40 * d));
+                sp.topMargin = Math.round(12 * d);
+                col.addView(expandedSeek, sp);
                 expandedTime = new TextView(c);
-                expandedTime.setTextColor(0xBFFFFFFF); expandedTime.setTextSize(11); expandedTime.setTypeface(Fonts.medium(c));
+                expandedTime.setTextColor(0xA6FFFFFF); expandedTime.setTextSize(12); expandedTime.setTypeface(Fonts.medium(c));
                 expandedTime.setGravity(Gravity.CENTER);
-                panel.addView(expandedTime, new LinearLayout.LayoutParams(-1, dp(c, 20)));
-                LinearLayout controls = new LinearLayout(c);
-                controls.setGravity(Gravity.CENTER);
-                Glyph p = new Glyph(c, Glyph.PREV, Color.WHITE);
-                expandedPlay = new Glyph(c, Glyph.PLAY, Color.WHITE);
-                Glyph n = new Glyph(c, Glyph.NEXT, Color.WHITE);
-                int control = dp(c, 54);
-                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(control, control); cp.setMargins(dp(c, 8), dp(c, 8), dp(c, 8), 0);
-                controls.addView(p, cp);
-                controls.addView(expandedPlay, cp);
-                controls.addView(n, cp);
-                p.setOnClickListener(v -> transport("previous"));
-                n.setOnClickListener(v -> transport("next"));
-                expandedPlay.setOnClickListener(v -> transport("toggle"));
-                panel.addView(controls);
+                col.addView(expandedTime, new LinearLayout.LayoutParams(artSize, Math.round(20 * d)));
                 expandedSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                    @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
-                        if (fromUser) userSeeking = true;
-                    }
+                    @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) { if (fromUser) userSeeking = true; }
                     @Override public void onStartTrackingTouch(SeekBar seek) { userSeeking = true; }
                     @Override public void onStopTrackingTouch(SeekBar seek) {
                         try {
@@ -1279,111 +1556,86 @@ final class Overlay {
                         update();
                     }
                 });
-                expandedDialog = new Dlg(c)
-                        .setTitle("Now Playing")
-                        .setView(panel)
-                        .setPositiveButton("Open music app", (dialog, which) -> openPlayerApp())
-                        .setNegativeButton("Done", null)
-                        .create();
-                expandedDialog.setOnDismissListener(d -> {
-                    expandedDialog = null; expandedArt = null; expandedTitle = null;
-                    expandedSub = null; expandedSeek = null; expandedTime = null; expandedPlay = null;
-                    userSeeking = false;
+
+                LinearLayout controls = new LinearLayout(c);
+                controls.setGravity(Gravity.CENTER);
+                Glyph pv = new Glyph(c, Glyph.PREV, Color.WHITE);
+                expandedPlay = new Glyph(c, Glyph.PLAY, Color.WHITE);
+                Glyph nx = new Glyph(c, Glyph.NEXT, Color.WHITE);
+                int cs = Math.round(76 * d);
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(cs, cs);
+                cp.setMargins(Math.round(14 * d), Math.round(6 * d), Math.round(14 * d), 0);
+                controls.addView(pv, cp); controls.addView(expandedPlay, cp); controls.addView(nx, cp);
+                pv.setOnClickListener(v -> transport("previous"));
+                nx.setOnClickListener(v -> transport("next"));
+                expandedPlay.setOnClickListener(v -> transport("toggle"));
+                col.addView(controls, new LinearLayout.LayoutParams(artSize, -2));
+
+                LinearLayout volRow = new LinearLayout(c);
+                volRow.setGravity(Gravity.CENTER_VERTICAL);
+                final AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+                SeekBar vol = new SeekBar(c);
+                tintSeek(vol);
+                vol.setMax(100);
+                final int maxV = am == null ? 1 : Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                if (am != null) vol.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxV);
+                vol.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
+                        if (fromUser && am != null) { try { am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(progress * maxV / 100f), 0); } catch (Throwable ignore) { } }
+                    }
+                    @Override public void onStartTrackingTouch(SeekBar seek) { }
+                    @Override public void onStopTrackingTouch(SeekBar seek) { }
                 });
-                Dlg.present(expandedDialog);
+                volRow.addView(new Lucide.V(c, "volume-2", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(26 * d), Math.round(26 * d)));
+                volRow.addView(vol, new LinearLayout.LayoutParams(0, Math.round(40 * d), 1f));
+                LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(artSize + Math.round(24 * d), Math.round(44 * d));
+                vp.topMargin = Math.round(14 * d);
+                col.addView(volRow, vp);
+
+                TextView open = new TextView(c);
+                open.setText("Open app"); open.setTextColor(Color.WHITE); open.setTextSize(14); open.setTypeface(Fonts.medium(c));
+                open.setGravity(Gravity.CENTER);
+                open.setBackground(new GlassBg(0x26FFFFFF, Math.round(20 * d)));
+                open.setOnClickListener(v -> { host.closePage(); openPlayerApp(); });
+                LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(Math.round(130 * d), Math.round(40 * d));
+                op.topMargin = Math.round(16 * d);
+                col.addView(open, op);
+                col.addView(new View(c), new LinearLayout.LayoutParams(1, 0, 1f));
+
+                pg.setOnTouchListener(new View.OnTouchListener() {
+                    float y0;
+                    @Override public boolean onTouch(View v, MotionEvent e) {
+                        int a = e.getActionMasked();
+                        if (a == MotionEvent.ACTION_DOWN) { y0 = e.getRawY(); return true; }
+                        float dy = e.getRawY() - y0;
+                        if (a == MotionEvent.ACTION_MOVE) { if (dy > 0) pg.setTranslationY(dy * 0.7f); return true; }
+                        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                            if (dy > 140 * d) host.closePage();
+                            else pg.animate().translationY(0f).setDuration(200L).start();
+                        }
+                        return true;
+                    }
+                });
+
+                expandedPage = pg;
+                host.showPage(pg);
+                host.pageClosed = new Runnable() { @Override public void run() { clearExpanded(); } };
                 update();
             } catch (Throwable t) { Hook.log("expanded player: " + t); }
         }
     }
 
-    /** Safe vector fallback for tile states whose OPlus drawable supplier is temporarily null. */
+    /** Tile icon drawn from bundled Lucide line icons (ISC license). */
     static final class SpecIcon extends Drawable {
-        final String spec;
-        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final Path path = new Path();
-        final RectF r = new RectF();
-        SpecIcon(String spec) { this.spec = spec == null ? "" : spec.toLowerCase(Locale.ROOT); }
-        static boolean supports(String spec) {
-            if (spec == null) return false;
-            String s = spec.toLowerCase(Locale.ROOT);
-            return s.contains("wifi") || s.contains("wlan") || s.contains("bluetooth") || s.equals("bt")
-                    || s.contains("airplane") || s.contains("flight") || s.contains("cell") || s.contains("mobile") || s.contains("data")
-                    || s.contains("dnd") || s.contains("zen") || s.contains("focus") || s.contains("moon")
-                    || s.contains("flash") || s.contains("torch") || s.contains("hotspot") || s.contains("tether")
-                    || s.contains("rotate") || s.contains("orient") || s.contains("battery") || s.contains("saver")
-                    || s.contains("work") || s.contains("profile") || s.contains("home") || s.contains("device_controls")
-                    || s.contains("pin") || s.contains("dark") || s.contains("quickshare") || s.contains("quick_share")
-                    || s.contains("vibrate") || s.contains("musicsearch") || s.contains("music_search")
-                    || s.contains("performance") || s.contains("high_performance") || s.contains("location")
-                    || s.contains("nfc") || s.contains("screenrecord") || s.contains("screen_record")
-                    || s.contains("screenshot") || s.contains("camera") || s.contains("wallet");
-        }
+        final String name;
+        SpecIcon(String key) { String n = Lucide.nameFor(key); name = n == null ? "layout-grid" : n; }
+        static boolean supports(String key) { return Lucide.nameFor(key) != null; }
         @Override public void draw(Canvas canvas) {
             Rect b = getBounds();
-            float w = b.width(), h = b.height(), s = Math.min(w, h), cx = b.exactCenterX(), cy = b.exactCenterY();
-            p.setColor(Color.WHITE); p.setStrokeWidth(s * .075f); p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeJoin(Paint.Join.ROUND); p.setStyle(Paint.Style.STROKE);
-            canvas.save();
-            if (spec.contains("wifi") || spec.contains("wlan")) {
-                for (int i=0;i<3;i++) { float rr=s*(.18f+i*.15f); r.set(cx-rr, cy-rr*.55f, cx+rr, cy+rr*.55f); canvas.drawArc(r, 220, 100, false, p); }
-                p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx, cy+s*.23f, s*.055f, p);
-            } else if (spec.contains("bluetooth") || spec.equals("bt")) {
-                path.reset(); path.moveTo(cx,cy-s*.38f); path.lineTo(cx+s*.23f,cy-s*.16f); path.lineTo(cx-s*.18f,cy+s*.18f); path.lineTo(cx,cy+s*.38f); path.lineTo(cx,cy-s*.38f); path.moveTo(cx-s*.2f,cy-s*.2f); path.lineTo(cx+s*.2f,cy+s*.2f); path.moveTo(cx-s*.2f,cy+s*.2f); path.lineTo(cx+s*.2f,cy-s*.2f); canvas.drawPath(path,p);
-            } else if (spec.contains("airplane") || spec.contains("flight")) {
-                p.setStyle(Paint.Style.FILL); path.reset(); path.moveTo(cx,cy-s*.42f); path.lineTo(cx+s*.075f,cy-s*.08f); path.lineTo(cx+s*.34f,cy+s*.12f); path.lineTo(cx+s*.34f,cy+s*.22f); path.lineTo(cx+s*.075f,cy+s*.12f); path.lineTo(cx+s*.06f,cy+s*.38f); path.lineTo(cx+s*.17f,cy+s*.46f); path.lineTo(cx,cy+s*.42f); path.lineTo(cx-s*.17f,cy+s*.46f); path.lineTo(cx-s*.06f,cy+s*.38f); path.lineTo(cx-s*.075f,cy+s*.12f); path.lineTo(cx-s*.34f,cy+s*.22f); path.lineTo(cx-s*.34f,cy+s*.12f); path.lineTo(cx-s*.075f,cy-s*.08f); path.close(); canvas.drawPath(path,p);
-            } else if (spec.contains("cell") || spec.contains("mobile") || spec.contains("data")) {
-                canvas.drawLine(cx-s*.16f,cy-s*.3f,cx-s*.16f,cy+s*.3f,p); canvas.drawLine(cx+s*.16f,cy+s*.3f,cx+s*.16f,cy-s*.3f,p); path.reset(); path.moveTo(cx-s*.3f,cy-s*.16f); path.lineTo(cx-s*.16f,cy-s*.32f); path.lineTo(cx-s*.02f,cy-s*.16f); path.moveTo(cx+s*.02f,cy+s*.16f); path.lineTo(cx+s*.16f,cy+s*.32f); path.lineTo(cx+s*.3f,cy+s*.16f); canvas.drawPath(path,p);
-            } else if (spec.contains("dnd") || spec.contains("zen") || spec.contains("focus") || spec.contains("moon")) {
-                p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx,cy,s*.31f,p); p.setColor(0xFF777777); canvas.drawCircle(cx+s*.15f,cy-s*.12f,s*.29f,p);
-            } else if (spec.contains("flash") || spec.contains("torch")) {
-                p.setStyle(Paint.Style.FILL); path.reset(); path.moveTo(cx-s*.18f,cy-s*.36f); path.lineTo(cx+s*.18f,cy-s*.36f); path.lineTo(cx+s*.13f,cy-s*.2f); path.lineTo(cx+s*.09f,cy+s*.36f); path.lineTo(cx-s*.09f,cy+s*.36f); path.lineTo(cx-s*.13f,cy-s*.2f); path.close(); canvas.drawPath(path,p);
-            } else if (spec.contains("hotspot") || spec.contains("tether")) {
-                for (int i=0;i<2;i++) { float rr=s*(.19f+i*.15f); r.set(cx-rr,cy-rr*.55f,cx+rr,cy+rr*.55f); canvas.drawArc(r,220,100,false,p); } p.setStyle(Paint.Style.FILL); canvas.drawRoundRect(cx-s*.28f,cy+s*.18f,cx+s*.28f,cy+s*.34f,s*.08f,s*.08f,p);
-            } else if (spec.contains("rotate") || spec.contains("orient")) {
-                r.set(cx-s*.3f,cy-s*.3f,cx+s*.3f,cy+s*.3f); canvas.drawArc(r,35,285,false,p); path.reset(); path.moveTo(cx+s*.2f,cy-s*.42f); path.lineTo(cx+s*.4f,cy-s*.2f); path.lineTo(cx+s*.1f,cy-s*.18f); canvas.drawPath(path,p);
-            } else if (spec.contains("battery") || spec.contains("saver")) {
-                r.set(cx-s*.34f,cy-s*.2f,cx+s*.28f,cy+s*.2f); canvas.drawRoundRect(r,s*.05f,s*.05f,p); canvas.drawRect(cx+s*.3f,cy-s*.08f,cx+s*.38f,cy+s*.08f,p); p.setStyle(Paint.Style.FILL); path.reset(); path.moveTo(cx-s*.12f,cy); path.lineTo(cx+s*.02f,cy-s*.13f); path.lineTo(cx+s*.02f,cy-s*.02f); path.lineTo(cx+s*.14f,cy-s*.02f); path.lineTo(cx-s*.03f,cy+s*.14f); path.lineTo(cx-s*.03f,cy+s*.04f); path.close(); canvas.drawPath(path,p);
-            } else if (spec.contains("work") || spec.contains("profile")) {
-                p.setStyle(Paint.Style.FILL); canvas.drawRoundRect(cx-s*.32f,cy-s*.18f,cx+s*.32f,cy+s*.25f,s*.06f,s*.06f,p); p.setStyle(Paint.Style.STROKE); r.set(cx-s*.14f,cy-s*.34f,cx+s*.14f,cy-s*.08f); canvas.drawRoundRect(r,s*.04f,s*.04f,p);
-            } else if (spec.contains("home") || spec.contains("device_controls")) {
-                p.setStyle(Paint.Style.FILL); path.reset(); path.moveTo(cx,cy-s*.38f); path.lineTo(cx+s*.36f,cy-s*.05f); path.lineTo(cx+s*.27f,cy-s*.05f); path.lineTo(cx+s*.27f,cy+s*.32f); path.lineTo(cx-s*.27f,cy+s*.32f); path.lineTo(cx-s*.27f,cy-s*.05f); path.lineTo(cx-s*.36f,cy-s*.05f); path.close(); canvas.drawPath(path,p);
-            } else if (spec.contains("pin")) {
-                p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx,cy-s*.12f,s*.25f,p); path.reset(); path.moveTo(cx-s*.18f,cy); path.lineTo(cx+s*.18f,cy); path.lineTo(cx,cy+s*.42f); path.close(); canvas.drawPath(path,p);
-            } else if (spec.contains("dark")) {
-                canvas.drawCircle(cx,cy,s*.3f,p); p.setStyle(Paint.Style.FILL); p.setColor(0xFF777777); canvas.drawRect(cx,cy-s*.3f,cx+s*.3f,cy+s*.3f,p);
-            } else if (spec.contains("quickshare") || spec.contains("quick_share")) {
-                canvas.drawArc(cx-s*.32f, cy-s*.32f, cx+s*.32f, cy+s*.32f, 35, 285, false, p);
-                path.reset(); path.moveTo(cx+s*.14f,cy-s*.37f); path.lineTo(cx+s*.38f,cy-s*.34f); path.lineTo(cx+s*.28f,cy-s*.12f); path.moveTo(cx-s*.14f,cy+s*.37f); path.lineTo(cx-s*.38f,cy+s*.34f); path.lineTo(cx-s*.28f,cy+s*.12f); canvas.drawPath(path,p);
-            } else if (spec.contains("vibrate")) {
-                p.setStyle(Paint.Style.STROKE); r.set(cx-s*.17f,cy-s*.34f,cx+s*.17f,cy+s*.34f); canvas.drawRoundRect(r,s*.06f,s*.06f,p);
-                path.reset(); path.moveTo(cx-s*.29f,cy-s*.2f); path.lineTo(cx-s*.4f,cy-s*.1f); path.lineTo(cx-s*.29f,cy); path.lineTo(cx-s*.4f,cy+s*.1f); path.lineTo(cx-s*.29f,cy+s*.2f);
-                path.moveTo(cx+s*.29f,cy-s*.2f); path.lineTo(cx+s*.4f,cy-s*.1f); path.lineTo(cx+s*.29f,cy); path.lineTo(cx+s*.4f,cy+s*.1f); path.lineTo(cx+s*.29f,cy+s*.2f); canvas.drawPath(path,p);
-            } else if (spec.contains("musicsearch") || spec.contains("music_search")) {
-                p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx-s*.15f,cy+s*.2f,s*.1f,p); canvas.drawRoundRect(cx-s*.08f,cy-s*.3f,cx-s*.01f,cy+s*.19f,s*.03f,s*.03f,p);
-                canvas.drawCircle(cx+s*.15f,cy+s*.1f,s*.085f,p); canvas.drawRoundRect(cx+s*.19f,cy-s*.22f,cx+s*.26f,cy+s*.09f,s*.03f,s*.03f,p); canvas.drawRoundRect(cx+s*.03f,cy-s*.28f,cx+s*.26f,cy-s*.2f,s*.02f,s*.02f,p);
-            } else if (spec.contains("performance") || spec.contains("high_performance")) {
-                p.setStyle(Paint.Style.STROKE); r.set(cx-s*.32f,cy-s*.32f,cx+s*.32f,cy+s*.32f); canvas.drawArc(r,180,180,false,p);
-                canvas.drawLine(cx,cy,cx+s*.21f,cy-s*.18f,p); p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx,cy,s*.06f,p);
-            } else if (spec.contains("location")) {
-                p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx,cy-s*.09f,s*.22f,p); path.reset(); path.moveTo(cx-s*.18f,cy); path.lineTo(cx+s*.18f,cy); path.lineTo(cx,cy+s*.38f); path.close(); canvas.drawPath(path,p); p.setColor(0xFF777777); canvas.drawCircle(cx,cy-s*.09f,s*.07f,p);
-            } else if (spec.contains("nfc")) {
-                p.setStyle(Paint.Style.STROKE); r.set(cx-s*.28f,cy-s*.28f,cx+s*.28f,cy+s*.28f); canvas.drawRoundRect(r,s*.06f,s*.06f,p); path.reset(); path.moveTo(cx-s*.12f,cy+s*.13f); path.lineTo(cx-s*.12f,cy-s*.13f); path.lineTo(cx+s*.14f,cy+s*.13f); path.lineTo(cx+s*.14f,cy-s*.13f); canvas.drawPath(path,p);
-            } else if (spec.contains("screenrecord") || spec.contains("screen_record")) {
-                p.setStyle(Paint.Style.STROKE); r.set(cx-s*.3f,cy-s*.3f,cx+s*.3f,cy+s*.3f); canvas.drawRoundRect(r,s*.07f,s*.07f,p); p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx,cy,s*.12f,p);
-            } else if (spec.contains("screenshot")) {
-                p.setStyle(Paint.Style.STROKE); canvas.drawLine(cx-s*.28f,cy-s*.15f,cx-s*.28f,cy-s*.3f,p); canvas.drawLine(cx-s*.28f,cy-s*.3f,cx-s*.12f,cy-s*.3f,p); canvas.drawLine(cx+s*.28f,cy-s*.15f,cx+s*.28f,cy-s*.3f,p); canvas.drawLine(cx+s*.28f,cy-s*.3f,cx+s*.12f,cy-s*.3f,p); canvas.drawLine(cx-s*.28f,cy+s*.15f,cx-s*.28f,cy+s*.3f,p); canvas.drawLine(cx-s*.28f,cy+s*.3f,cx-s*.12f,cy+s*.3f,p); canvas.drawLine(cx+s*.28f,cy+s*.15f,cx+s*.28f,cy+s*.3f,p); canvas.drawLine(cx+s*.28f,cy+s*.3f,cx+s*.12f,cy+s*.3f,p);
-            } else if (spec.contains("camera")) {
-                p.setStyle(Paint.Style.FILL); canvas.drawRoundRect(cx-s*.34f,cy-s*.2f,cx+s*.34f,cy+s*.25f,s*.07f,s*.07f,p); canvas.drawCircle(cx,cy+s*.02f,s*.12f,new Paint(Paint.ANTI_ALIAS_FLAG));
-            } else if (spec.contains("wallet")) {
-                p.setStyle(Paint.Style.FILL); canvas.drawRoundRect(cx-s*.32f,cy-s*.25f,cx+s*.32f,cy+s*.25f,s*.06f,s*.06f,p); canvas.drawRoundRect(cx+s*.02f,cy-s*.08f,cx+s*.34f,cy+s*.13f,s*.04f,s*.04f,p);
-            } else {
-                // Unknown/custom tile: neutral four-square system glyph, never a misleading face.
-                p.setStyle(Paint.Style.FILL); float z=s*.13f; canvas.drawRoundRect(cx-z*1.9f,cy-z*1.9f,cx-z*.2f,cy-z*.2f,z*.3f,z*.3f,p); canvas.drawRoundRect(cx+z*.2f,cy-z*1.9f,cx+z*1.9f,cy-z*.2f,z*.3f,z*.3f,p); canvas.drawRoundRect(cx-z*1.9f,cy+z*.2f,cx-z*.2f,cy+z*1.9f,z*.3f,z*.3f,p); canvas.drawRoundRect(cx+z*.2f,cy+z*.2f,cx+z*1.9f,cy+z*1.9f,z*.3f,z*.3f,p);
-            }
-            canvas.restore();
+            Lucide.draw(canvas, name, b.exactCenterX(), b.exactCenterY(), Math.min(b.width(), b.height()), Color.WHITE);
         }
-        @Override public void setAlpha(int alpha) { p.setAlpha(alpha); invalidateSelf(); }
-        @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); invalidateSelf(); }
+        @Override public void setAlpha(int alpha) { invalidateSelf(); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { invalidateSelf(); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
@@ -1433,7 +1685,7 @@ final class Overlay {
 
     /** Small drawn icons so we depend on no resources. */
     static final class Glyph extends View {
-        static final int PLAY = 0, PAUSE = 1, PREV = 2, NEXT = 3, SUN = 4, SPEAKER = 5, GEAR = 6, EDIT = 7;
+        static final int PLAY = 0, PAUSE = 1, PREV = 2, NEXT = 3, SUN = 4, SPEAKER = 5, GEAR = 6, EDIT = 7, CHECK = 8;
         int type, color;
         static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
         static final Path PATH = new Path();
@@ -1451,6 +1703,9 @@ final class Overlay {
 
         static void draw(Canvas c, int type, float cx, float cy, float s, int color) {
             try {
+                if (type == GEAR) { Lucide.draw(c, "settings", cx, cy, s * 0.95f, color); return; }
+                if (type == EDIT) { Lucide.draw(c, "square-pen", cx, cy, s * 0.95f, color); return; }
+                if (type == CHECK) { Lucide.draw(c, "check", cx, cy, s * 1.05f, color); return; }
                 P.setColor(color);
                 P.setStyle(Paint.Style.FILL);
                 P.setStrokeCap(Paint.Cap.ROUND);
