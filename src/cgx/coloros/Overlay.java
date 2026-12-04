@@ -68,6 +68,9 @@ final class Overlay {
     static final String PREFS = "cgx_cc_layout";
     static final String PREF_TILE_ORDER = "tile_order_v2";
     static final String PREF_TILE_VISIBLE = "tile_visible_v1";
+    // Geometry adapted from the Samsung reference APK's CCView: U=68.43, GAP=14.99.
+    static final int REF_TILE_UNIT_DP = 68;
+    static final int REF_TILE_GAP_DP = 15;
 
     static void attach(Object controller, View rootView, ClassLoader cl) {
         try {
@@ -249,6 +252,68 @@ final class Overlay {
             }
             layoutPrefs().edit().putString(PREF_TILE_ORDER, value.toString()).apply();
             if (getWidth() > 0) build(getWidth());
+        }
+
+        void showSizingDialog() {
+            final Context c = getContext();
+            final int savedSize = layoutPrefs().getInt("tile_unit_dp", REF_TILE_UNIT_DP);
+            final int savedGap = layoutPrefs().getInt("tile_gap_dp", REF_TILE_GAP_DP);
+            LinearLayout panel = new LinearLayout(c);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            int pad = dp(c, 18);
+            panel.setPadding(pad, dp(c, 10), pad, dp(c, 4));
+
+            TextView sizeLabel = new TextView(c);
+            sizeLabel.setTextColor(Color.WHITE);
+            sizeLabel.setTextSize(14);
+            sizeLabel.setText("Tile size: " + savedSize + " dp");
+            panel.addView(sizeLabel, new LinearLayout.LayoutParams(-1, dp(c, 28)));
+            SeekBar sizeBar = new SeekBar(c);
+            sizeBar.setMax(24); // 56..80 dp
+            sizeBar.setProgress(Math.max(0, Math.min(24, savedSize - 56)));
+            panel.addView(sizeBar, new LinearLayout.LayoutParams(-1, dp(c, 42)));
+            sizeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
+                    sizeLabel.setText("Tile size: " + (56 + progress) + " dp");
+                }
+                @Override public void onStartTrackingTouch(SeekBar seek) { }
+                @Override public void onStopTrackingTouch(SeekBar seek) { }
+            });
+
+            TextView gapLabel = new TextView(c);
+            gapLabel.setTextColor(Color.WHITE);
+            gapLabel.setTextSize(14);
+            gapLabel.setText("Tile spacing: " + savedGap + " dp");
+            panel.addView(gapLabel, new LinearLayout.LayoutParams(-1, dp(c, 28)));
+            SeekBar gapBar = new SeekBar(c);
+            gapBar.setMax(16); // 8..24 dp
+            gapBar.setProgress(Math.max(0, Math.min(16, savedGap - 8)));
+            panel.addView(gapBar, new LinearLayout.LayoutParams(-1, dp(c, 42)));
+            gapBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
+                    gapLabel.setText("Tile spacing: " + (8 + progress) + " dp");
+                }
+                @Override public void onStartTrackingTouch(SeekBar seek) { }
+                @Override public void onStopTrackingTouch(SeekBar seek) { }
+            });
+
+            new AlertDialog.Builder(c).setTitle("Apple-style grid sizing")
+                    .setView(panel)
+                    .setPositiveButton("Apply", (dialog, which) -> {
+                        layoutPrefs().edit()
+                                .putInt("tile_unit_dp", 56 + sizeBar.getProgress())
+                                .putInt("tile_gap_dp", 8 + gapBar.getProgress())
+                                .apply();
+                        if (getWidth() > 0) build(getWidth());
+                    })
+                    .setNeutralButton("Samsung reference", (dialog, which) -> {
+                        layoutPrefs().edit()
+                                .putInt("tile_unit_dp", REF_TILE_UNIT_DP)
+                                .putInt("tile_gap_dp", REF_TILE_GAP_DP)
+                                .apply();
+                        if (getWidth() > 0) build(getWidth());
+                    })
+                    .setNegativeButton("Cancel", null).show();
         }
 
         void showAccentPicker() {
@@ -462,10 +527,14 @@ final class Overlay {
                 btns.clear();
                 final Context c = getContext();
                 float d = c.getResources().getDisplayMetrics().density;
-                int availableW = Math.round(w * 0.88f);
-                int M = Math.round(14 * d), G = Math.round(7 * d);
-                int baseCell = Math.max(dp(c, 44), (availableW - 2 * M - 3 * G) / 4);
-                int cell = Math.max(dp(c, 42), Math.round(baseCell * 0.74f));
+                int M = dp(c, 14);
+                int requestedSizeDp = Math.max(56, Math.min(80,
+                        layoutPrefs().getInt("tile_unit_dp", REF_TILE_UNIT_DP)));
+                int requestedGapDp = Math.max(8, Math.min(24,
+                        layoutPrefs().getInt("tile_gap_dp", REF_TILE_GAP_DP)));
+                int G = dp(c, requestedGapDp);
+                int maxCell = Math.max(dp(c, 44), (w - 2 * M - 3 * G) / 4);
+                int cell = Math.min(dp(c, requestedSizeDp), maxCell);
                 int layoutW = 4 * cell + 2 * M + 3 * G;
                 List<Object> pool = applySavedOrder(visibleTiles(new ArrayList<>(allTiles)));
                 boolean customOrder = !layoutPrefs().getString(PREF_TILE_ORDER, "").isEmpty();
@@ -498,12 +567,13 @@ final class Overlay {
                 gear.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         try {
-                            final String[] options = {"Manage tiles", "Reorder tiles", "Accent color", "Open Android settings"};
+                            final String[] options = {"Manage tiles", "Reorder tiles", "Tile size & spacing", "Accent color", "Open Android settings"};
                             new AlertDialog.Builder(c).setTitle("Control Center")
                                     .setItems(options, (dialog, which) -> {
                                         if (which == 0) showTileEditor();
                                         else if (which == 1) showTileReorderDialog();
-                                        else if (which == 2) showAccentPicker();
+                                        else if (which == 2) showSizingDialog();
+                                        else if (which == 3) showAccentPicker();
                                         else {
                                             try {
                                                 Intent i = new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -567,7 +637,7 @@ final class Overlay {
                 refreshAll();
                 requestLayout();
                 if (isShown()) setListening(true);
-                Hook.log("overlay built: w=" + w + " layoutW=" + layoutW + " cell=" + cell + " customOrder=" + customOrder + " visibleTiles=" + pool.size() + " tileViews=" + btns.size() + " availableTiles=" + allTiles.size());
+                Hook.log("overlay built: w=" + w + " layoutW=" + layoutW + " cellPx=" + cell + " cellDp=" + Math.round(cell / d) + " gapDp=" + requestedGapDp + " customOrder=" + customOrder + " visibleTiles=" + pool.size() + " tileViews=" + btns.size() + " availableTiles=" + allTiles.size());
             } catch (Throwable t) {
                 Hook.log("overlay build failed, restoring native panel: " + t);
                 try { getViewTreeObserver().removeOnPreDrawListener(keepHidden); } catch (Throwable ignore) { }
@@ -583,7 +653,7 @@ final class Overlay {
             if (label) {
                 TextView tv = new TextView(c);
                 tv.setTextColor(0xBFFFFFFF);
-                tv.setTextSize(10);
+                tv.setTextSize(11);
                 tv.setGravity(Gravity.CENTER_HORIZONTAL);
                 tv.setSingleLine(true);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -657,7 +727,7 @@ final class Overlay {
             setBackground(bg);
             icon = new ImageView(c);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int pad = Math.round(dia * 0.27f);
+            int pad = Math.round(dia * 0.23f);
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dia - 2 * pad, dia - 2 * pad);
             p.gravity = Gravity.CENTER;
             addView(icon, p);
@@ -673,8 +743,8 @@ final class Overlay {
         @Override public boolean onTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) animate().cancel();
-            if (a == MotionEvent.ACTION_DOWN) animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start();
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) animate().scaleX(1f).scaleY(1f).setDuration(150).start();
+            if (a == MotionEvent.ACTION_DOWN) animate().scaleX(0.92f).scaleY(0.92f).setDuration(110).start();
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) animate().scaleX(1f).scaleY(1f).setDuration(190).start();
             return super.onTouchEvent(e);
         }
 
@@ -694,8 +764,9 @@ final class Overlay {
             bg.setFill(active ? activeColor : 0x0EFFFFFF);
             setAlpha(state == 0 ? 0.42f : 1f);
 
-            Drawable dr = null;
+            Drawable dr = SpecIcon.supports(spec) ? new SpecIcon(spec) : null;
             try {
+                if (dr == null) {
                 Object ic = XposedHelpers.getObjectField(st, "icon");
                 if (ic == null) {
                     Object sup = XposedHelpers.getObjectField(st, "iconSupplier");
@@ -707,6 +778,7 @@ final class Overlay {
                         Drawable candidate = ((Drawable) drawable).mutate();
                         if (candidate.getIntrinsicWidth() > 0 && candidate.getIntrinsicHeight() > 0) dr = candidate;
                     }
+                }
                 }
             } catch (Throwable t) {
                 Hook.log("tile icon fallback " + spec + ": " + t.getClass().getSimpleName());
@@ -1074,6 +1146,21 @@ final class Overlay {
         final Path path = new Path();
         final RectF r = new RectF();
         SpecIcon(String spec) { this.spec = spec == null ? "" : spec.toLowerCase(Locale.ROOT); }
+        static boolean supports(String spec) {
+            if (spec == null) return false;
+            String s = spec.toLowerCase(Locale.ROOT);
+            return s.contains("wifi") || s.contains("wlan") || s.contains("bluetooth") || s.equals("bt")
+                    || s.contains("airplane") || s.contains("flight") || s.contains("cell") || s.contains("mobile") || s.contains("data")
+                    || s.contains("dnd") || s.contains("zen") || s.contains("focus") || s.contains("moon")
+                    || s.contains("flash") || s.contains("torch") || s.contains("hotspot") || s.contains("tether")
+                    || s.contains("rotate") || s.contains("orient") || s.contains("battery") || s.contains("saver")
+                    || s.contains("work") || s.contains("profile") || s.contains("home") || s.contains("device_controls")
+                    || s.contains("pin") || s.contains("dark") || s.contains("quickshare") || s.contains("quick_share")
+                    || s.contains("vibrate") || s.contains("musicsearch") || s.contains("music_search")
+                    || s.contains("performance") || s.contains("high_performance") || s.contains("location")
+                    || s.contains("nfc") || s.contains("screenrecord") || s.contains("screen_record")
+                    || s.contains("screenshot") || s.contains("camera") || s.contains("wallet");
+        }
         @Override public void draw(Canvas canvas) {
             Rect b = getBounds();
             float w = b.width(), h = b.height(), s = Math.min(w, h), cx = b.exactCenterX(), cy = b.exactCenterY();
@@ -1107,8 +1194,34 @@ final class Overlay {
                 p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx,cy-s*.12f,s*.25f,p); path.reset(); path.moveTo(cx-s*.18f,cy); path.lineTo(cx+s*.18f,cy); path.lineTo(cx,cy+s*.42f); path.close(); canvas.drawPath(path,p);
             } else if (spec.contains("dark")) {
                 canvas.drawCircle(cx,cy,s*.3f,p); p.setStyle(Paint.Style.FILL); p.setColor(0xFF777777); canvas.drawRect(cx,cy-s*.3f,cx+s*.3f,cy+s*.3f,p);
+            } else if (spec.contains("quickshare") || spec.contains("quick_share")) {
+                canvas.drawArc(cx-s*.32f, cy-s*.32f, cx+s*.32f, cy+s*.32f, 35, 285, false, p);
+                path.reset(); path.moveTo(cx+s*.14f,cy-s*.37f); path.lineTo(cx+s*.38f,cy-s*.34f); path.lineTo(cx+s*.28f,cy-s*.12f); path.moveTo(cx-s*.14f,cy+s*.37f); path.lineTo(cx-s*.38f,cy+s*.34f); path.lineTo(cx-s*.28f,cy+s*.12f); canvas.drawPath(path,p);
+            } else if (spec.contains("vibrate")) {
+                p.setStyle(Paint.Style.STROKE); r.set(cx-s*.17f,cy-s*.34f,cx+s*.17f,cy+s*.34f); canvas.drawRoundRect(r,s*.06f,s*.06f,p);
+                path.reset(); path.moveTo(cx-s*.29f,cy-s*.2f); path.lineTo(cx-s*.4f,cy-s*.1f); path.lineTo(cx-s*.29f,cy); path.lineTo(cx-s*.4f,cy+s*.1f); path.lineTo(cx-s*.29f,cy+s*.2f);
+                path.moveTo(cx+s*.29f,cy-s*.2f); path.lineTo(cx+s*.4f,cy-s*.1f); path.lineTo(cx+s*.29f,cy); path.lineTo(cx+s*.4f,cy+s*.1f); path.lineTo(cx+s*.29f,cy+s*.2f); canvas.drawPath(path,p);
+            } else if (spec.contains("musicsearch") || spec.contains("music_search")) {
+                p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx-s*.15f,cy+s*.2f,s*.1f,p); canvas.drawRoundRect(cx-s*.08f,cy-s*.3f,cx-s*.01f,cy+s*.19f,s*.03f,s*.03f,p);
+                canvas.drawCircle(cx+s*.15f,cy+s*.1f,s*.085f,p); canvas.drawRoundRect(cx+s*.19f,cy-s*.22f,cx+s*.26f,cy+s*.09f,s*.03f,s*.03f,p); canvas.drawRoundRect(cx+s*.03f,cy-s*.28f,cx+s*.26f,cy-s*.2f,s*.02f,s*.02f,p);
+            } else if (spec.contains("performance") || spec.contains("high_performance")) {
+                p.setStyle(Paint.Style.STROKE); r.set(cx-s*.32f,cy-s*.32f,cx+s*.32f,cy+s*.32f); canvas.drawArc(r,180,180,false,p);
+                canvas.drawLine(cx,cy,cx+s*.21f,cy-s*.18f,p); p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx,cy,s*.06f,p);
+            } else if (spec.contains("location")) {
+                p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx,cy-s*.09f,s*.22f,p); path.reset(); path.moveTo(cx-s*.18f,cy); path.lineTo(cx+s*.18f,cy); path.lineTo(cx,cy+s*.38f); path.close(); canvas.drawPath(path,p); p.setColor(0xFF777777); canvas.drawCircle(cx,cy-s*.09f,s*.07f,p);
+            } else if (spec.contains("nfc")) {
+                p.setStyle(Paint.Style.STROKE); r.set(cx-s*.28f,cy-s*.28f,cx+s*.28f,cy+s*.28f); canvas.drawRoundRect(r,s*.06f,s*.06f,p); path.reset(); path.moveTo(cx-s*.12f,cy+s*.13f); path.lineTo(cx-s*.12f,cy-s*.13f); path.lineTo(cx+s*.14f,cy+s*.13f); path.lineTo(cx+s*.14f,cy-s*.13f); canvas.drawPath(path,p);
+            } else if (spec.contains("screenrecord") || spec.contains("screen_record")) {
+                p.setStyle(Paint.Style.STROKE); r.set(cx-s*.3f,cy-s*.3f,cx+s*.3f,cy+s*.3f); canvas.drawRoundRect(r,s*.07f,s*.07f,p); p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx,cy,s*.12f,p);
+            } else if (spec.contains("screenshot")) {
+                p.setStyle(Paint.Style.STROKE); canvas.drawLine(cx-s*.28f,cy-s*.15f,cx-s*.28f,cy-s*.3f,p); canvas.drawLine(cx-s*.28f,cy-s*.3f,cx-s*.12f,cy-s*.3f,p); canvas.drawLine(cx+s*.28f,cy-s*.15f,cx+s*.28f,cy-s*.3f,p); canvas.drawLine(cx+s*.28f,cy-s*.3f,cx+s*.12f,cy-s*.3f,p); canvas.drawLine(cx-s*.28f,cy+s*.15f,cx-s*.28f,cy+s*.3f,p); canvas.drawLine(cx-s*.28f,cy+s*.3f,cx-s*.12f,cy+s*.3f,p); canvas.drawLine(cx+s*.28f,cy+s*.15f,cx+s*.28f,cy+s*.3f,p); canvas.drawLine(cx+s*.28f,cy+s*.3f,cx+s*.12f,cy+s*.3f,p);
+            } else if (spec.contains("camera")) {
+                p.setStyle(Paint.Style.FILL); canvas.drawRoundRect(cx-s*.34f,cy-s*.2f,cx+s*.34f,cy+s*.25f,s*.07f,s*.07f,p); canvas.drawCircle(cx,cy+s*.02f,s*.12f,new Paint(Paint.ANTI_ALIAS_FLAG));
+            } else if (spec.contains("wallet")) {
+                p.setStyle(Paint.Style.FILL); canvas.drawRoundRect(cx-s*.32f,cy-s*.25f,cx+s*.32f,cy+s*.25f,s*.06f,s*.06f,p); canvas.drawRoundRect(cx+s*.02f,cy-s*.08f,cx+s*.34f,cy+s*.13f,s*.04f,s*.04f,p);
             } else {
-                canvas.drawCircle(cx,cy,s*.29f,p); p.setStyle(Paint.Style.FILL); canvas.drawCircle(cx-s*.12f,cy-s*.12f,s*.045f,p); canvas.drawCircle(cx+s*.12f,cy-s*.12f,s*.045f,p); canvas.drawCircle(cx,cy+s*.12f,s*.045f,p);
+                // Unknown/custom tile: neutral four-square system glyph, never a misleading face.
+                p.setStyle(Paint.Style.FILL); float z=s*.13f; canvas.drawRoundRect(cx-z*1.9f,cy-z*1.9f,cx-z*.2f,cy-z*.2f,z*.3f,z*.3f,p); canvas.drawRoundRect(cx+z*.2f,cy-z*1.9f,cx+z*1.9f,cy-z*.2f,z*.3f,z*.3f,p); canvas.drawRoundRect(cx-z*1.9f,cy+z*.2f,cx-z*.2f,cy+z*1.9f,z*.3f,z*.3f,p); canvas.drawRoundRect(cx+z*.2f,cy+z*.2f,cx+z*1.9f,cy+z*1.9f,z*.3f,z*.3f,p);
             }
             canvas.restore();
         }
