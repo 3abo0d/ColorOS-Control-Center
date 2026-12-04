@@ -1,4 +1,4 @@
-# ColorOS Control Center — version 0.6.0-edit-motion (version code 9)
+# ColorOS Control Center — version 0.7.0-tile-visibility-fix (version code 9)
 
 LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. It replaces the separated QS panel visuals and uses ColorOS QSTile objects for real toggle actions.
 
@@ -24,7 +24,7 @@ LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. It replaces t
 - Signing config/keystore: existing `cgx-release.jks`, alias `cgx`
 - LSPosed scope: `com.android.systemui`
 
-Version code is now 9 and version name `0.6.0-edit-motion`. In-place update requires the signing certificate SHA-256 to match the installed version. The workflow verifies the APK signature but cannot compare with your phone's installed cert unless you provide its fingerprint.
+Version code is now 9 and version name `0.7.0-tile-visibility-fix`. In-place update requires the signing certificate SHA-256 to match the installed version. The workflow verifies the APK signature but cannot compare with your phone's installed cert unless you provide its fingerprint.
 
 ## Notes
 
@@ -40,3 +40,11 @@ The reference APK was inspected at DEX level. Its `dev.flexy.controlcenter.CCVie
 The gear menu now includes a live tile-size/spacing preference dialog (56–80dp tile unit, 8–24dp gutter) and a one-tap Samsung-reference reset. Common system controls use a consistent custom vector glyph set; unknown/custom tiles retain their ColorOS-provided drawable when available and use a neutral grid fallback rather than the previous generic face. Tile press scale is adjusted to 0.92 with a longer settle animation based on the reference's press/open values.
 
 No Samsung-specific APIs or proprietary code are copied into the ColorOS hook. The geometry and interaction measurements are adapted as parameters. The reference APK did not contain a standalone drawable/font asset folder; it uses DEX-side glyph/symbol handling and external font loading. The current build therefore keeps original ColorOS drawables for unrecognized custom tiles and original vector glyphs for common controls.
+
+
+## Version 0.7.0 tile visibility fix
+
+- Fixed the replacement overlay visibility loop: native QS children are intentionally hidden, so their `INVISIBLE` state and alpha must not be copied back onto the replacement overlay. Native translation, scale, and rotation are still mirrored. The pager/parent remains responsible for showing or hiding the full panel.
+- Media card construction is isolated from the tile grid. If media initialization fails, a simple Music placeholder is added and the remaining real ColorOS tiles still build.
+- Media session callbacks are unregistered and the old controller reference is cleared when the panel stops, allowing callback registration again on the next open.
+- The native ColorOS tile objects and click/long-press actions are retained. Background blur behavior is unchanged.

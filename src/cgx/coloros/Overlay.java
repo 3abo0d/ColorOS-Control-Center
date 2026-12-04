@@ -179,7 +179,10 @@ final class Overlay {
                 if (candidate != null && !motionSourceLogged) {
                     motionSourceLogged = true;
                     Hook.log("overlay motion source=" + candidate.getClass().getName()
-                            + " size=" + candidate.getWidth() + "x" + candidate.getHeight());
+                            + " size=" + candidate.getWidth() + "x" + candidate.getHeight()
+                            + " nativeVisibility=" + candidate.getVisibility()
+                            + " nativeAlpha=" + candidate.getAlpha()
+                            + " overlayVisibility=" + getVisibility());
                 }
             }
             if (candidate == null) return;
@@ -188,10 +191,12 @@ final class Overlay {
             setScaleX(candidate.getScaleX());
             setScaleY(candidate.getScaleY());
             setRotation(candidate.getRotation());
-            float nativeAlpha = Math.max(0f, Math.min(1f, candidate.getAlpha()));
-            setAlpha(nativeAlpha);
-            if (candidate.getVisibility() != View.VISIBLE || nativeAlpha < 0.015f) setVisibility(View.INVISIBLE);
-            else if (getVisibility() != View.VISIBLE) setVisibility(View.VISIBLE);
+            // Native children are deliberately set INVISIBLE by keepHidden. Mirroring their
+            // visibility or alpha here hides the replacement itself on every pre-draw.
+            // The parent pager controls whether the whole panel is shown; this overlay only
+            // mirrors geometric motion from the native child.
+            if (getVisibility() != View.VISIBLE) setVisibility(View.VISIBLE);
+            if (getAlpha() != 1f) setAlpha(1f);
         }
 
         SharedPreferences layoutPrefs() {
@@ -621,8 +626,23 @@ final class Overlay {
                     int qy = y0 + (i / 2) * (B / 2) + (B / 2 - qd) / 2;
                     addTile(grid, q[i], qx, qy, qd, false, c);
                 }
-                media = new Media(c, 2 * cell + G, B);
-                grid.addView(media, lp(M + 2 * step, y0, 2 * cell + G, B));
+                // The media card is optional. A media/session or view-construction exception
+                // must not abort build() and remove the entire Control Center tile hierarchy.
+                try {
+                    Media newMedia = new Media(c, 2 * cell + G, B);
+                    grid.addView(newMedia, lp(M + 2 * step, y0, 2 * cell + G, B));
+                    media = newMedia;
+                } catch (Throwable mediaError) {
+                    media = null;
+                    Hook.log("media card unavailable; continuing tile build: " + mediaError);
+                    TextView fallbackMedia = new TextView(c);
+                    fallbackMedia.setText("Music");
+                    fallbackMedia.setTextColor(Color.WHITE);
+                    fallbackMedia.setTextSize(16);
+                    fallbackMedia.setGravity(Gravity.CENTER);
+                    fallbackMedia.setBackground(new GlassBg(0x18FFFFFF, dp(c, 26)));
+                    grid.addView(fallbackMedia, lp(M + 2 * step, y0, 2 * cell + G, B));
+                }
 
                 // 2x2 single tiles + two sliders
                 Object[] s = new Object[]{take(pool, "rotat", "orient"), take(pool, "dnd", "zen", "disturb", "focus", "moon"),
@@ -1003,6 +1023,9 @@ final class Overlay {
             handler.removeCallbacks(sessionPoll);
             if (mc != null) {
                 try { mc.unregisterCallback(cb); } catch (Throwable ignore) { }
+                // start() calls refresh(); clear the old controller so its callback is
+                // registered again when this card becomes visible after a panel close.
+                mc = null;
             }
         }
 
