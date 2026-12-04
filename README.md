@@ -1,24 +1,33 @@
-# ColorOS Control Center replacement (stage1 package / release track)
+# ColorOS Control Center — version 0.4.0-overlay (version code 7)
 
-LSPosed module for ColorOS 16 SystemUI 16.00.14. The module replaces the separated Quick Settings panel visuals while invoking ColorOS QSTile objects for native actions.
+LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. It replaces the separated QS panel visuals and uses ColorOS QSTile objects for real toggle actions.
 
-## Included in this source update
+## Changes in version 7
 
-- Narrower, centered layout with reduced spacing and smaller header proportions.
-- Native-child transform mirroring to help the replacement follow the separated panel's half-swipe motion.
-- Persistent tile ordering editor (gear menu → Reorder tiles). A custom order fills the four connectivity positions, the next four large controls, then the remaining tile grid.
-- Active-state semantic accent colors inspired by iOS system colors.
-- Media card tap-through using the active MediaSession's session activity or app launch intent.
-- Reduced overlay tint; the module does not create a second blur layer. ColorOS still owns the compositor blur.
+- Defers first overlay build until ColorOS exposes a non-empty QSTile list; native controls remain visible during initialization.
+- Prevents empty tile circles when an OPlus tile drawable is temporarily unavailable by using a per-spec vector fallback icon.
+- Adds a persistent multi-select tile visibility editor (hide/show existing current QS tiles) and a separate reorder flow.
+- Makes the full media card open an in-module expanded player with artwork, track/artist, seek bar, previous/play/next and optional app handoff.
+- Polls for active media sessions while the panel is visible so a session started after opening can appear.
+- Reduces tile/card glass tint and rim intensity without touching unverified global ColorOS blur properties.
+- Reduces tile diameter and centers the grid while preserving the 4-column layout.
+- Keeps the connectivity and common-control slots assigned by tile spec even after custom ordering, so enabling reorder cannot put arbitrary tiles into those special positions.
+- Skips entries without a stable tile spec and falls back to a vector glyph when a tile drawable reports no intrinsic size, reducing blank tile surfaces.
+- Adds a fallback launch search for common installed music players when the active media session does not publish a launch activity.
+- Uses per-control semantic active colors; volume fill turns iOS blue above 60%.
 
-## Build compatibility
+## Preserved
 
-The application ID, package namespace, APK filename (`ColorOS-CC-stage1.apk`), release tag (`v0.1-stage1`) and existing debug signing configuration are intentionally preserved. The version code is incremented to 6 so Android can accept it as an in-place update when the signing certificate matches the installed build.
+- Application ID: `cgx.coloros.cc`
+- APK output name: `ColorOS-CC-stage1.apk`
+- Release tag: `v0.1-stage1`
+- Signing config/keystore: existing `cgx-release.jks`, alias `cgx`
+- LSPosed scope: `com.android.systemui`
 
-The checked-in keystore and password are used by the existing Gradle signing configuration. Keep the repo private and restrict access: anyone with both files can sign an APK as this application.
+Version code is now 7 and version name `0.4.0-overlay`. In-place update requires the signing certificate SHA-256 to match the installed version. The workflow verifies the APK signature but cannot compare with your phone's installed cert unless you provide its fingerprint.
 
-## Limits
+## Notes
 
-The media card opens the active player app when the active media session exposes a session activity or launchable package. This cannot guarantee a particular app's full-screen player UI if that app does not expose one. The ColorOS system blur radius is not changed because the relevant ColorOS blur hook/setting has not been validated on this SystemUI build. The transform mirroring uses the largest measured native panel child and must be tested on-device.
+The tile editor manages visibility/order among ColorOS QS tile objects already present in `getCurrentQSTiles`; it does not create unsupported native tiles that ColorOS has not loaded. The expanded player uses Android `MediaController` transport controls; a music app handoff is optional and depends on the active session publishing a session activity or launchable package. The exact system compositor blur radius is not changed because no validated ColorOS 16 blur-radius hook is present in this source. This revision lowers the overlay glass tint only; it does not claim to lower the underlying system blur. The core connectivity and common-control slots remain spec-assigned; the editor reorders the remaining available tiles and manages visibility. The UI uses Android's system sans-serif face and native/vector glyph fallback; it does not redistribute Apple's proprietary SF Pro or SF Symbols assets.
 
-Scope: `com.android.systemui`. Logs use `[CGX]`. Disable overlay with `su -c 'setprop debug.cgx.cc 0'` then restart SystemUI; re-enable with `su -c 'setprop debug.cgx.cc 1'`.
+Disable overlay: `su -c 'setprop debug.cgx.cc 0'` then restart SystemUI. Re-enable with `su -c 'setprop debug.cgx.cc 1'`.

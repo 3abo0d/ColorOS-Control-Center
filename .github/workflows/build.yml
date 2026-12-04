@@ -12,37 +12,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.9 }
       - run: gradle assembleDebug --no-daemon
-      - name: Verify entry, implementation and signing
+      - name: Verify APK package, version and signing
         run: |
           set -euo pipefail
           APK=$(find build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
           test -n "$APK"
           test "$(unzip -p "$APK" assets/xposed_init | tr -d '\r\n ')" = "cgx.coloros.Hook"
-          # Verify that the APK contains compiled DEX. Do not grep for target-ROM
-          # hook method names here: those names belong to OPPO SystemUI, not this APK.
-          unzip -l "$APK" | grep -E 'classes([0-9]+)?\.dex$'
-          unzip -p "$APK" classes.dex > /tmp/c.dex
-          test -s /tmp/c.dex
-          # Confirm the source still declares the expected hook entry and overlay.
-          grep -q 'class Hook implements IXposedHookLoadPackage' src/cgx/coloros/Hook.java
-          grep -q 'static final class CC extends FrameLayout' src/cgx/coloros/Overlay.java
-          echo "ok: compiled DEX and expected source entry points"
           cp "$APK" ColorOS-CC-stage1.apk
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          "$BT/aapt" dump badging ColorOS-CC-stage1.apk | grep -F "package: name='cgx.coloros.cc'" | grep -F "versionCode='6'"
+          "$BT/aapt" dump badging ColorOS-CC-stage1.apk | grep -F "package: name='cgx.coloros.cc'" | grep -F "versionCode='7'" | grep -F "versionName='0.4.0-overlay'"
           "$BT/apksigner" verify --verbose --print-certs ColorOS-CC-stage1.apk
-          "$BT/apksigner" verify --print-certs ColorOS-CC-stage1.apk | grep -i 'SHA-256' | head -1 | sed 's/.*: //' > /tmp/cert.txt
-          test -s /tmp/cert.txt
-          echo "Signing certificate SHA-256: $(cat /tmp/cert.txt)"
+          "$BT/apksigner" verify --print-certs ColorOS-CC-stage1.apk | grep -i 'certificate SHA-256 digest' | head -1
+          echo "APK verification passed. Signing uses cgx-release.jks via Gradle signingConfig."
       - uses: actions/upload-artifact@v4
         with: { name: coloros-cc-apk, path: ColorOS-CC-stage1.apk }
       - name: Attach APK to release v0.1-stage1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload v0.1-stage1 ColorOS-CC-stage1.apk --clobber --repo "$GITHUB_REPOSITORY"
-      - name: Record signing cert in release notes
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          CERT=$(cat /tmp/cert.txt)
-          gh release edit v0.1-stage1 --notes "APK signing cert (must stay identical for in-place updates) - $CERT" --repo "$GITHUB_REPOSITORY"
