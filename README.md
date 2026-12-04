@@ -1,4 +1,4 @@
-# ColorOS Control Center — version 0.5.0-samsung-geometry (version code 8)
+# ColorOS Control Center — version 0.6.0-edit-motion (version code 8)
 
 LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. It replaces the separated QS panel visuals and uses ColorOS QSTile objects for real toggle actions.
 
@@ -24,7 +24,7 @@ LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. It replaces t
 - Signing config/keystore: existing `cgx-release.jks`, alias `cgx`
 - LSPosed scope: `com.android.systemui`
 
-Version code is now 8 and version name `0.5.0-samsung-geometry`. In-place update requires the signing certificate SHA-256 to match the installed version. The workflow verifies the APK signature but cannot compare with your phone's installed cert unless you provide its fingerprint.
+Version code is now 8 and version name `0.6.0-edit-motion`. In-place update requires the signing certificate SHA-256 to match the installed version. The workflow verifies the APK signature but cannot compare with your phone's installed cert unless you provide its fingerprint.
 
 ## Notes
 

@@ -188,7 +188,10 @@ final class Overlay {
             setScaleX(candidate.getScaleX());
             setScaleY(candidate.getScaleY());
             setRotation(candidate.getRotation());
-            setAlpha(Math.max(0f, Math.min(1f, candidate.getAlpha())));
+            float nativeAlpha = Math.max(0f, Math.min(1f, candidate.getAlpha()));
+            setAlpha(nativeAlpha);
+            if (candidate.getVisibility() != View.VISIBLE || nativeAlpha < 0.015f) setVisibility(View.INVISIBLE);
+            else if (getVisibility() != View.VISIBLE) setVisibility(View.VISIBLE);
         }
 
         SharedPreferences layoutPrefs() {
@@ -585,6 +588,21 @@ final class Overlay {
                     }
                 });
                 grid.addView(gear, lp(layoutW - M - gb, top + (headH - gb) / 2, gb, gb));
+                Glyph edit = new Glyph(c, Glyph.EDIT, Color.WHITE);
+                edit.setBackground(new GlassBg(0x16FFFFFF, -1));
+                edit.setPadding(gb / 4, gb / 4, gb / 4, gb / 4);
+                edit.setContentDescription("Edit Control Center layout, tiles and colors");
+                edit.setOnClickListener(v -> {
+                    final String[] actions = {"Choose visible tiles", "Reorder tiles", "Tile size & spacing", "Active tile colors"};
+                    new AlertDialog.Builder(c).setTitle("Customize Control Center")
+                            .setItems(actions, (dialog, which) -> {
+                                if (which == 0) showTileEditor();
+                                else if (which == 1) showTileReorderDialog();
+                                else if (which == 2) showSizingDialog();
+                                else showAccentPicker();
+                            }).show();
+                });
+                grid.addView(edit, lp(layoutW - M - 2 * gb - dp(c, 8), top + (headH - gb) / 2, gb, gb));
 
                 int y0 = top + headH + Math.round(8 * d);
                 int step = cell + G;
@@ -816,7 +834,34 @@ final class Overlay {
             this.isVol = isVol;
             setBackground(bg);
             fill.setColor(0xEBFFFFFF);
+            setContentDescription(isVol ? "Volume slider. Tap for expanded control" : "Brightness slider. Tap for expanded control");
+            setOnLongClickListener(v -> { showExpandedControl(); return true; });
             pull();
+        }
+
+        void showExpandedControl() {
+            try {
+                final Context c = getContext();
+                LinearLayout panel = new LinearLayout(c);
+                panel.setOrientation(LinearLayout.VERTICAL);
+                int pad = dp(c, 18); panel.setPadding(pad, dp(c, 12), pad, dp(c, 8));
+                TextView valueLabel = new TextView(c);
+                valueLabel.setTextColor(Color.WHITE); valueLabel.setTextSize(14);
+                valueLabel.setText(isVol ? "Volume" : "Brightness");
+                panel.addView(valueLabel, new LinearLayout.LayoutParams(-1, dp(c, 30)));
+                SeekBar bar = new SeekBar(c); bar.setMax(100); bar.setProgress(Math.round(value * 100));
+                panel.addView(bar, new LinearLayout.LayoutParams(-1, dp(c, 48)));
+                bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
+                        if (!fromUser) return;
+                        value = progress / 100f; invalidate(); push(true);
+                    }
+                    @Override public void onStartTrackingTouch(SeekBar seek) { }
+                    @Override public void onStopTrackingTouch(SeekBar seek) { push(true); }
+                });
+                new AlertDialog.Builder(c).setTitle(isVol ? "Expanded volume" : "Expanded brightness")
+                        .setView(panel).setPositiveButton("Done", null).show();
+            } catch (Throwable t) { Hook.log("expanded slider: " + t); }
         }
 
         void pull() {
@@ -850,7 +895,7 @@ final class Overlay {
             if (a == MotionEvent.ACTION_DOWN && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
                 value = Math.max(0f, Math.min(1f, 1f - e.getY() / Math.max(1, getHeight())));
-                invalidate();
+                postInvalidateOnAnimation();
                 push(false);
             } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                 push(true);
@@ -873,7 +918,7 @@ final class Overlay {
                 c.drawRect(0, h * (1f - value), w, h, fill);
                 c.restore();
                 int glyphColor = value > 0.12f ? (isVol && value >= 0.60f ? Color.WHITE : 0xFF2A2A2E) : Color.WHITE;
-                Glyph.draw(c, isVol ? Glyph.SPEAKER : Glyph.SUN, w / 2f, h - w * 0.55f, w * 0.62f, glyphColor);
+                Glyph.draw(c, isVol ? Glyph.SPEAKER : Glyph.SUN, w / 2f, h - w * 0.55f, w * 0.48f, glyphColor);
             } catch (Throwable t) { /* skip frame */ }
         }
     }
@@ -1276,7 +1321,7 @@ final class Overlay {
 
     /** Small drawn icons so we depend on no resources. */
     static final class Glyph extends View {
-        static final int PLAY = 0, PAUSE = 1, PREV = 2, NEXT = 3, SUN = 4, SPEAKER = 5, GEAR = 6;
+        static final int PLAY = 0, PAUSE = 1, PREV = 2, NEXT = 3, SUN = 4, SPEAKER = 5, GEAR = 6, EDIT = 7;
         int type, color;
         static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
         static final Path PATH = new Path();
@@ -1328,6 +1373,10 @@ final class Overlay {
                         P.setStyle(Paint.Style.STROKE); P.setStrokeWidth(s * .07f);
                         R.set(cx - s * .1f, cy - s * .2f, cx + s * .2f, cy + s * .2f); c.drawArc(R, -45, 90, false, P);
                         R.set(cx - s * .1f, cy - s * .34f, cx + s * .34f, cy + s * .34f); c.drawArc(R, -45, 90, false, P); break;
+                    case EDIT:
+                        P.setStyle(Paint.Style.STROKE); P.setStrokeWidth(s * .10f); P.setStrokeCap(Paint.Cap.ROUND); P.setStrokeJoin(Paint.Join.ROUND);
+                        R.set(cx - s * .29f, cy - s * .29f, cx + s * .29f, cy + s * .29f); c.drawRoundRect(R, s * .07f, s * .07f, P);
+                        PATH.moveTo(cx - s * .12f, cy + s * .13f); PATH.lineTo(cx - s * .06f, cy - s * .04f); PATH.lineTo(cx + s * .17f, cy - s * .27f); PATH.lineTo(cx + s * .29f, cy - s * .15f); PATH.lineTo(cx + s * .06f, cy + s * .08f); PATH.close(); c.drawPath(PATH, P); break;
                     case GEAR:
                         P.setStyle(Paint.Style.STROKE); P.setStrokeWidth(s * .09f);
                         c.drawCircle(cx, cy, s * .2f, P);
