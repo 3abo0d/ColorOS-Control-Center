@@ -12,18 +12,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.9 }
       - run: gradle assembleDebug --no-daemon
-      - name: Verify entry and hook targets are in the dex
+      - name: Verify entry, implementation and signing
         run: |
-          set -e
-          APK=$(ls build/outputs/apk/debug/*.apk | head -1)
+          set -euo pipefail
+          APK=$(find build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$APK"
           test "$(unzip -p "$APK" assets/xposed_init | tr -d '\r\n ')" = "cgx.coloros.Hook"
           unzip -p "$APK" classes.dex > /tmp/c.dex
-          for s in onComponentCreated setQsVisible getFluidGlassBg com.oplus.systemui.qs.OplusQSContainerImpl com.oplusos.systemui.common.util.FluidGlassUtils 'cgx/coloros/Hook$Rim'; do
-            strings -n 6 /tmp/c.dex | grep -q -F "$s" && echo "ok: $s"
+          strings -n 6 /tmp/c.dex > /tmp/dex.strings
+          for s in onComponentCreated setQsVisible getFluidGlassBg com.oplus.systemui.qs.OplusQSContainerImpl com.oplusos.systemui.common.util.FluidGlassUtils 'cgx/coloros/Hook$Rim' 'cgx/coloros/Overlay$CC' tile_order_v1 openFullPlayer; do
+            if grep -q -F "$s" /tmp/dex.strings; then echo "ok: $s"; else echo "missing dex symbol: $s"; exit 1; fi
           done
           cp "$APK" ColorOS-CC-stage1.apk
-          "$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner" verify --print-certs ColorOS-CC-stage1.apk | grep -i 'SHA-256' | head -1 | sed 's/.*: //' > /tmp/cert.txt
-          cat /tmp/cert.txt
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/aapt" dump badging ColorOS-CC-stage1.apk | grep -F "package: name='cgx.coloros.cc'" | grep -F "versionCode='6'"
+          "$BT/apksigner" verify --verbose --print-certs ColorOS-CC-stage1.apk
+          "$BT/apksigner" verify --print-certs ColorOS-CC-stage1.apk | grep -i 'SHA-256' | head -1 | sed 's/.*: //' > /tmp/cert.txt
+          test -s /tmp/cert.txt
+          echo "Signing certificate SHA-256: $(cat /tmp/cert.txt)"
       - uses: actions/upload-artifact@v4
         with: { name: coloros-cc-apk, path: ColorOS-CC-stage1.apk }
       - name: Attach APK to release v0.1-stage1
