@@ -354,6 +354,17 @@ final class Overlay {
                     .setNegativeButton("Cancel", null).show();
         }
 
+        void showMotionPicker() {
+            try {
+                final String[] names = {"Off", "Subtle", "Bouncy (iOS-like)"};
+                new Dlg(getContext()).setTitle("Motion & feel")
+                        .setSingleChoiceItems(names, layoutPrefs().getInt("anim_level", 2), (dialog, which) -> {
+                            layoutPrefs().edit().putInt("anim_level", which).apply();
+                            dialog.dismiss();
+                        }).setNegativeButton("Cancel", null).show();
+            } catch (Throwable t) { Hook.log("motion picker: " + t); }
+        }
+
         void showAccentPicker() {
             final String[] names = {"Automatic (per tile)", "iOS Blue", "Purple", "Green", "Orange", "Red", "Cyan"};
             final int[] colors = {0, 0xFF0A84FF, 0xFFBF5AF2, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFF64D2FF};
@@ -608,13 +619,14 @@ final class Overlay {
                 gear.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         try {
-                            final String[] options = {"Manage tiles", "Reorder tiles", "Tile size & spacing", "Accent color", "Open Android settings"};
+                            final String[] options = {"Manage tiles", "Reorder tiles", "Tile size & spacing", "Accent color", "Motion & feel", "Open Android settings"};
                             new Dlg(c).setTitle("Control Center")
                                     .setItems(options, (dialog, which) -> {
                                         if (which == 0) showTileEditor();
                                         else if (which == 1) showTileReorderDialog();
                                         else if (which == 2) showSizingDialog();
                                         else if (which == 3) showAccentPicker();
+                                        else if (which == 4) showMotionPicker();
                                         else {
                                             try {
                                                 Intent i = new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -631,13 +643,14 @@ final class Overlay {
                 edit.setPadding(gb / 4, gb / 4, gb / 4, gb / 4);
                 edit.setContentDescription("Edit Control Center layout, tiles and colors");
                 edit.setOnClickListener(v -> {
-                    final String[] actions = {"Choose visible tiles", "Reorder tiles", "Tile size & spacing", "Active tile colors"};
+                    final String[] actions = {"Choose visible tiles", "Reorder tiles", "Tile size & spacing", "Active tile colors", "Motion & feel"};
                     new Dlg(c).setTitle("Customize Control Center")
                             .setItems(actions, (dialog, which) -> {
                                 if (which == 0) showTileEditor();
                                 else if (which == 1) showTileReorderDialog();
                                 else if (which == 2) showSizingDialog();
-                                else showAccentPicker();
+                                else if (which == 3) showAccentPicker();
+                                else showMotionPicker();
                             }).show();
                 });
                 grid.addView(edit, lp(layoutW - M - 2 * gb - dp(c, 8), top + (headH - gb) / 2, gb, gb));
@@ -794,6 +807,21 @@ final class Overlay {
             p.gravity = Gravity.CENTER;
             addView(icon, p);
             setClickable(true);
+            setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent ev) {
+                    try {
+                        int lvl = v.getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
+                        if (lvl == 0) return false;
+                        int m = ev.getActionMasked();
+                        if (m == MotionEvent.ACTION_DOWN) v.animate().cancel();
+                        if (m == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(110L).start();
+                        else if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL)
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(380L)
+                                    .setInterpolator(new android.view.animation.OvershootInterpolator(lvl == 2 ? 3f : 1.5f)).start();
+                    } catch (Throwable ignore) { }
+                    return false;
+                }
+            });
             setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { tileCall(cl, tile, "click"); }
             });
@@ -868,6 +896,9 @@ final class Overlay {
         final boolean isVol;
         float value;
         long lastWrite;
+        float shown = -1f, refTop;
+        int anim = 2;
+        boolean edgeHit;
         final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path clip = new Path();
         final RectF rf = new RectF();
@@ -878,6 +909,7 @@ final class Overlay {
             this.isVol = isVol;
             setBackground(bg);
             fill.setColor(0xEBFFFFFF);
+            anim = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
             setContentDescription(isVol ? "Volume slider. Tap for expanded control" : "Brightness slider. Tap for expanded control");
             setOnLongClickListener(v -> { showExpandedControl(); return true; });
             pull();
@@ -936,17 +968,49 @@ final class Overlay {
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            int h = Math.max(1, getHeight());
+            if (a == MotionEvent.ACTION_DOWN) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                anim = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
+                refTop = e.getRawY() - e.getY();
+                edgeHit = false;
+                animate().cancel();
+                if (anim > 0) animate().scaleX(1.04f).scaleY(1.04f).translationY(0f).setDuration(140L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            }
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
-                value = Math.max(0f, Math.min(1f, 1f - e.getY() / Math.max(1, getHeight())));
+                float f = 1f - (e.getRawY() - refTop) / h;           // unclamped finger position
+                value = Math.max(0f, Math.min(1f, f));
+                float over = f < 0f ? f : (f > 1f ? f - 1f : 0f);    // how far past the end
+                if (anim > 0 && over != 0f) {
+                    animate().cancel();
+                    float k = anim == 2 ? 0.45f : 0.25f;
+                    float cap = dp(getContext(), anim == 2 ? 34 : 24);
+                    setTranslationY(Math.max(-cap, Math.min(cap, -over * h * k)));
+                    float st = Math.min(anim == 2 ? 0.16f : 0.09f, Math.abs(over) * (anim == 2 ? 0.9f : 0.5f));
+                    setScaleY(1.04f + st);
+                    setScaleX(1.04f - st * 0.5f);
+                } else if (anim > 0 && !isAnimatingBack()) {
+                    setTranslationY(0f); setScaleX(1.04f); setScaleY(1.04f);
+                }
+                boolean atEdge = value <= 0f || value >= 1f;
+                if (atEdge && !edgeHit) { edgeHit = true; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); }
+                else if (!atEdge) edgeHit = false;
                 postInvalidateOnAnimation();
                 push(false);
             } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                 push(true);
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                if (anim > 0) {
+                    animate().cancel();
+                    animate().translationY(0f).scaleX(1f).scaleY(1f).setDuration(anim == 2 ? 520L : 320L)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(anim == 2 ? 2.8f : 1.4f)).start();
+                } else { setTranslationY(0f); setScaleX(1f); setScaleY(1f); }
             }
             return true;
         }
+
+        boolean isAnimatingBack() { return false; }
 
         @Override protected void onDraw(Canvas c) {
             try {
@@ -957,11 +1021,15 @@ final class Overlay {
                 clip.addRoundRect(rf, r, r, Path.Direction.CW);
                 c.save();
                 c.clipPath(clip);
-                int fillColor = isVol && value >= 0.60f ? 0xFF0A84FF : 0xEBFFFFFF;
+                // frame-synchronised easing toward the real value (instant when animations are off)
+                if (shown < 0f || anim == 0) shown = value;
+                else if (Math.abs(value - shown) > 0.003f) { shown += (value - shown) * 0.4f; postInvalidateOnAnimation(); }
+                else shown = value;
+                int fillColor = isVol && shown >= 0.60f ? 0xFF0A84FF : 0xEBFFFFFF;
                 fill.setColor(fillColor);
-                c.drawRect(0, h * (1f - value), w, h, fill);
+                c.drawRect(0, h * (1f - shown), w, h, fill);
                 c.restore();
-                int glyphColor = value > 0.12f ? (isVol && value >= 0.60f ? Color.WHITE : 0xFF2A2A2E) : Color.WHITE;
+                int glyphColor = shown > 0.12f ? (isVol && shown >= 0.60f ? Color.WHITE : 0xFF2A2A2E) : Color.WHITE;
                 Glyph.draw(c, isVol ? Glyph.SPEAKER : Glyph.SUN, w / 2f, h - w * 0.55f, w * 0.48f, glyphColor);
             } catch (Throwable t) { /* skip frame */ }
         }
