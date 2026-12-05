@@ -272,13 +272,23 @@ final class Overlay {
             return tiles;
         }
 
+        /** ColorOS placeholder tiles for the stock media card and sliders; our own widgets replace them. */
+        static boolean isStockFake(String spec) {
+            return spec.contains("innerfake_media") || spec.contains("innerfake_brightness");
+        }
+
+        static String friendly(String spec) {
+            if (spec.contains("innerfake_device")) return "Smart devices";
+            return spec;
+        }
+
         String displayName(Object tile) {
             try {
                 Object state = XposedHelpers.callMethod(tile, "getState");
                 Object label = state == null ? null : XposedHelpers.getObjectField(state, "label");
                 if (label != null && !String.valueOf(label).trim().isEmpty()) return String.valueOf(label);
             } catch (Throwable ignore) { }
-            return specOf(tile);
+            return friendly(specOf(tile));
         }
 
         void saveOrder(List<String> order) {
@@ -705,7 +715,7 @@ final class Overlay {
                     return new int[]{Math.max(1, Math.min(4, Integer.parseInt(wh[0]))), Math.max(1, Math.min(3, Integer.parseInt(wh[1])))};
                 } catch (Throwable ignore) { }
             }
-            return new int[]{1, 1};
+            return key.contains("innerfake_device") ? new int[]{2, 1} : new int[]{1, 1};
         }
 
         void putSize(String spec, int w, int h) {
@@ -1112,7 +1122,7 @@ final class Overlay {
                 java.util.Set<String> seen = new java.util.HashSet<>();
                 for (Object t : tiles) {
                     final String sp = specOf(t);
-                    if (vis.contains(sp) || !seen.add(sp)) continue;
+                    if (vis.contains(sp) || isStockFake(sp) || !seen.add(sp)) continue;
                     if (!any) col.addView(Ui.header(c, "Removed from your layout"));
                     any = true;
                     col.addView(previewRow(sp, displayName(t), "Hidden", "Add", new Runnable() {
@@ -1156,7 +1166,7 @@ final class Overlay {
                 java.util.Set<String> seen = new java.util.HashSet<>();
                 for (Object t : lastTiles) {
                     final String sp = specOf(t);
-                    if (!seen.add(sp)) continue;
+                    if (isStockFake(sp) || !seen.add(sp)) continue;
                     col.addView(previewRow(sp, displayName(t), "", "Use", new Runnable() {
                         @Override public void run() { setBlockSlot(slot, sp); }
                     }));
@@ -1597,6 +1607,8 @@ final class Overlay {
                 int cell = Math.min(dp(c, requestedSizeDp), maxCell);
                 int layoutW = 4 * cell + 2 * M + 3 * G;
                 List<Object> pool = applySavedOrder(visibleTiles(new ArrayList<>(allTiles)));
+                pool.removeIf(t -> isStockFake(specOf(t)));
+                for (Object t : pool) if (specOf(t).contains("innerfake_device")) Hook.log("innerfake_device is in the layout, page " + pageOf(specOf(t)));
                 boolean customOrder = !layoutPrefs().getString(PREF_TILE_ORDER, "").isEmpty();
                 if (!loggedTiles) {
                     loggedTiles = true;

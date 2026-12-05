@@ -6,6 +6,7 @@ import android.graphics.Outline;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
@@ -64,6 +65,12 @@ final class SheetView extends FrameLayout {
         lp.bottomMargin = Math.round(14 * d);
         addView(panel, lp);
         panel.setTranslationY(panelH + Math.round(80 * d));
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        // an upward drag would otherwise close the whole shade instead of scrolling the sheet
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        return super.dispatchTouchEvent(e);
     }
 
     @Override protected void onAttachedToWindow() {
