@@ -500,6 +500,7 @@ final class Overlay {
         void closePage() {
             final View p = page;
             if (p == null) return;
+            blurBehind(null, false);
             dropPage();
             if (animLevel() > 0) {
                 p.animate().alpha(0f).scaleX(0.95f).scaleY(0.95f).setDuration(170L)
@@ -507,10 +508,19 @@ final class Overlay {
             } else removeView(p);
         }
 
+        void blurBehind(View except, boolean on) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT < 31) return;
+                android.graphics.RenderEffect fx = on ? android.graphics.RenderEffect.createBlurEffect(34f, 34f, android.graphics.Shader.TileMode.CLAMP) : null;
+                for (int i = 0; i < getChildCount(); i++) { View ch = getChildAt(i); if (ch != except) ch.setRenderEffect(fx); }
+            } catch (Throwable ignore) { }
+        }
+
         void showPage(View v) {
             closePage();
             page = v;
             addView(v, new FrameLayout.LayoutParams(-1, -1));
+            blurBehind(v, true);
             if (animLevel() > 0) {
                 v.setAlpha(0f); v.setScaleX(0.92f); v.setScaleY(0.92f);
                 android.animation.ObjectAnimator fade = android.animation.ObjectAnimator.ofFloat(v, "alpha", 0f, 1f);
@@ -1367,8 +1377,8 @@ final class Overlay {
             int style = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("active_style", 0);
             final int iconColor;
             if (style == 1) { bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
-            else { bg.setFill(active ? 0x4DFFFFFF : 0x16FFFFFF); iconColor = active ? typeColor : 0xF2FFFFFF; }
-            bg.setGlow(active && style != 1 ? typeColor : 0xFFFFFFFF, active ? 0.85f : 0.3f);
+            else { bg.setFill(0x16FFFFFF); iconColor = active ? typeColor : 0xF2FFFFFF; }
+            bg.setGlow(0xFFFFFFFF, active ? 0.45f : 0.3f);
             Drawable dr = SpecIcon.supports(key) ? new SpecIcon(key, iconColor) : null;
             try {
                 if (dr == null) {
@@ -1540,13 +1550,13 @@ final class Overlay {
                 if (shown < 0f || anim == 0) shown = value;
                 else if (Math.abs(value - shown) > 0.003f) { shown += (value - shown) * 0.4f; postInvalidateOnAnimation(); }
                 else shown = value;
-                int fillColor = isVol && shown >= 0.60f ? 0xFF0A84FF : 0xEBFFFFFF;
+                int fillColor = 0xF5FFFFFF;
                 fill.setColor(fillColor);
                 c.drawRect(0, h * (1f - shown), w, h, fill);
                 c.restore();
                 rf.set(0, 0, w, h);
                 Glow.draw(c, rf, r, isVol ? 0xFF0A84FF : 0xFFFFD60A, 0.55f);
-                int glyphColor = shown > 0.12f ? (isVol && shown >= 0.60f ? Color.WHITE : 0xFF2A2A2E) : Color.WHITE;
+                int glyphColor = shown > 0.12f ? (isVol ? 0xFF32ADE6 : 0xFFFFC400) : Color.WHITE;
                 Glyph.draw(c, isVol ? Glyph.SPEAKER : Glyph.SUN, w / 2f, h - w * 0.55f, w * 0.48f, glyphColor);
             } catch (Throwable t) { /* skip frame */ }
         }
@@ -1559,6 +1569,7 @@ final class Overlay {
         MediaController mc;
         AlertDialog expandedDialog;
         View expandedPage;
+        ImageView expandedBg;
         ImageView expandedArt;
         TextView expandedTitle, expandedSub, expandedTime, expandedTimeEnd;
         SeekBar expandedSeek;
@@ -1692,6 +1703,7 @@ final class Overlay {
                 if (expandedTitle != null) expandedTitle.setText(titleText);
                 if (expandedSub != null) expandedSub.setText(artistText);
                 if (expandedArt != null) expandedArt.setImageBitmap(bm);
+                if (expandedBg != null) expandedBg.setImageBitmap(bm);
                 if (expandedPlay != null) expandedPlay.set(playing ? Glyph.PAUSE : Glyph.PLAY, Color.WHITE);
                 if (expandedSeek != null && !userSeeking) {
                     long duration = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
@@ -1745,7 +1757,7 @@ final class Overlay {
 
         void clearExpanded() {
             expandedPage = null; expandedArt = null; expandedTitle = null; expandedSub = null;
-            expandedSeek = null; expandedTime = null; expandedTimeEnd = null; expandedPlay = null; userSeeking = false;
+            expandedBg = null; expandedSeek = null; expandedTime = null; expandedTimeEnd = null; expandedPlay = null; userSeeking = false;
         }
 
         static void tintSeek(SeekBar s) {
@@ -1776,18 +1788,36 @@ final class Overlay {
                 final float d = c.getResources().getDisplayMetrics().density;
                 int hostW = host.getWidth() > 0 ? host.getWidth() : Math.round(360 * d);
                 final FrameLayout pg = new FrameLayout(c);
-                pg.setBackgroundColor(0xA6000000);
+                pg.setBackgroundColor(0x59000000);
                 pg.setClickable(true);
                 pg.setOnClickListener(v -> host.closePage());
 
                 int cardW = Math.round(hostW * 0.89f);
                 int pad = Math.round(20 * d);
+                final int sr = Math.round(34 * d);
+                final FrameLayout shell = new FrameLayout(c);
+                shell.setBackgroundColor(0xFF2A2A2D);
+                shell.setClickable(true);
+                shell.setClipToOutline(true);
+                shell.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), sr); }
+                });
+                expandedBg = new ImageView(c);
+                expandedBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                expandedBg.setScaleX(1.5f); expandedBg.setScaleY(1.5f);
+                try { if (android.os.Build.VERSION.SDK_INT >= 31) expandedBg.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(60f, 60f, android.graphics.Shader.TileMode.CLAMP)); } catch (Throwable ignore) { }
+                shell.addView(expandedBg, new FrameLayout.LayoutParams(-1, -1));
+                View scrim = new View(c);
+                scrim.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x4D000000, 0x99000000}));
+                shell.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
                 LinearLayout card = new LinearLayout(c);
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setPadding(pad, Math.round(18 * d), pad, Math.round(14 * d));
-                card.setBackground(new GlassBg(0xF2323234, Math.round(34 * d)));
-                card.setClickable(true);
-                pg.addView(card, new FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER));
+                shell.addView(card, new FrameLayout.LayoutParams(-1, -2));
+                View rim = new View(c);
+                rim.setBackground(new GlassBg(0x00000000, sr));
+                shell.addView(rim, new FrameLayout.LayoutParams(-1, -1));
+                pg.addView(shell, new FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER));
 
                 LinearLayout head = new LinearLayout(c);
                 head.setGravity(Gravity.CENTER_VERTICAL);
@@ -1934,7 +1964,7 @@ final class Overlay {
         }
     }
 
-    /** "Contour glow": soft light along the inside of a shape's edge plus a crisp specular hairline. */
+    /** "Contour glow": a thin white edge light (soft inner halo + crisp hairline), never tinted. */
     static final class Glow {
         static int level = 2; // 0 off, 1 soft, 2 bright
         static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1942,13 +1972,13 @@ final class Overlay {
         static final RectF IN = new RectF();
         static final java.util.HashMap<Integer, android.graphics.BlurMaskFilter> BLUR = new java.util.HashMap<>();
 
-        static void draw(Canvas c, RectF r, float rad, int color, float strength) {
+        static void draw(Canvas c, RectF r, float rad, int ignoredColor, float strength) {
             if (level <= 0 || strength <= 0f) return;
             try {
                 float w = Math.min(r.width(), r.height());
-                float k = Math.min(1.4f, strength * (level == 2 ? 1f : 0.55f));
-                float sw = Math.max(3f, w * 0.085f);
-                int blurPx = Math.max(2, Math.round(sw * 0.9f));
+                float k = Math.min(1f, strength * (level == 2 ? 1f : 0.6f));
+                float sw = Math.max(2f, w * 0.03f);
+                int blurPx = Math.max(2, Math.round(sw * 1.2f));
                 android.graphics.BlurMaskFilter bf = BLUR.get(blurPx);
                 if (bf == null) { bf = new android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL); BLUR.put(blurPx, bf); }
                 c.save();
@@ -1958,14 +1988,12 @@ final class Overlay {
                 P.setStyle(Paint.Style.STROKE);
                 P.setStrokeWidth(sw);
                 P.setMaskFilter(bf);
-                int a = Math.min(255, Math.round(255 * 0.55f * k));
-                P.setColor((color & 0x00FFFFFF) | (a << 24));
-                IN.set(r.left + sw * 0.15f, r.top + sw * 0.15f, r.right - sw * 0.15f, r.bottom - sw * 0.15f);
+                P.setColor(0x00FFFFFF | (Math.round(255 * 0.20f * k) << 24));
+                IN.set(r.left + sw * 0.2f, r.top + sw * 0.2f, r.right - sw * 0.2f, r.bottom - sw * 0.2f);
                 c.drawRoundRect(IN, rad, rad, P);
                 P.setMaskFilter(null);
-                P.setStrokeWidth(Math.max(1f, w * 0.014f));
-                int a2 = Math.min(255, Math.round(255 * 0.5f * k));
-                P.setColor(0x00FFFFFF | (a2 << 24));
+                P.setStrokeWidth(Math.max(1f, w * 0.010f));
+                P.setColor(0x00FFFFFF | (Math.round(255 * 0.55f * k) << 24));
                 float hh = P.getStrokeWidth() / 2f;
                 IN.set(r.left + hh, r.top + hh, r.right - hh, r.bottom - hh);
                 c.drawRoundRect(IN, rad, rad, P);
