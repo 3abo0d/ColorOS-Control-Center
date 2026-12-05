@@ -10,22 +10,38 @@ import android.widget.ScrollView;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Vertical pager (iOS 18 style): pages stack under each other, drag or fling to move, spring snap. */
+/** Vertical pager (iOS 18 style): drag or fling between pages, spring snap. Keeps the shade from stealing upward drags. */
 final class Pager extends FrameLayout {
     final List<View> pages = new ArrayList<>();
     float pos;
     boolean locked;
     Runnable onPage;
     private final SpringDriver spring = new SpringDriver();
-    private final int slop;
+    private final int slop, bottomZone;
     private float downY, downX, lastY;
-    private boolean dragging;
+    private boolean dragging, layers;
     private VelocityTracker vt;
 
     Pager(Context c) {
         super(c);
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
+        bottomZone = Math.round(100 * c.getResources().getDisplayMetrics().density);
         setClipChildren(false);
+    }
+
+    /** Ask the system for the display's high refresh rate while we animate (API 35+, silently ignored before). */
+    static void boost(View v) {
+        try {
+            float rate = 120f;
+            try { rate = View.class.getField("REQUESTED_FRAME_RATE_CATEGORY_HIGH").getFloat(null); } catch (Throwable ignore) { }
+            View.class.getMethod("setRequestedFrameRate", float.class).invoke(v, rate);
+        } catch (Throwable ignore) { }
+    }
+
+    private void setLayers(boolean on) {
+        if (layers == on) return;
+        layers = on;
+        for (View v : pages) v.setLayerType(on ? LAYER_TYPE_HARDWARE : LAYER_TYPE_NONE, null);
     }
 
     void addPage(View v) {
@@ -58,15 +74,18 @@ final class Pager extends FrameLayout {
 
     void goTo(int page, float velocityPagesPerSec) {
         final int target = Math.max(0, Math.min(pages.size() - 1, page));
+        boost(this);
+        setLayers(true);
         spring.start(pos, velocityPagesPerSec, target, 170f, 0.82f, new SpringDriver.Update() {
             @Override public void on(float value) { pos = value; apply(); notifyPage(); }
         }, new Runnable() {
-            @Override public void run() { pos = target; apply(); notifyPage(); }
+            @Override public void run() { pos = target; apply(); notifyPage(); setLayers(false); }
         });
     }
 
     void jumpTo(int page) {
         spring.cancel();
+        setLayers(false);
         pos = Math.max(0, Math.min(pages.size() - 1, page));
         apply();
         notifyPage();
@@ -84,6 +103,13 @@ final class Pager extends FrameLayout {
         return !(pg instanceof ScrollView) || !pg.canScrollVertically(-1);
     }
 
+    private boolean nothingBelow() {
+        int cur = curPage();
+        if (cur < pages.size() - 1) return false;
+        View pg = pages.get(cur);
+        return !(pg instanceof ScrollView) || !pg.canScrollVertically(1);
+    }
+
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         if (locked) return false;
         int a = e.getActionMasked();
@@ -94,18 +120,26 @@ final class Pager extends FrameLayout {
             if (vt != null) vt.recycle();
             vt = VelocityTracker.obtain();
             vt.addMovement(e);
+            // Upward drags would otherwise close the whole shade. Keep them for paging, except from the bottom edge.
+            if (getParent() != null && e.getY() < getHeight() - bottomZone) getParent().requestDisallowInterceptTouchEvent(true);
             boolean midFlight = Math.abs(pos - Math.round(pos)) > 0.02f;
             spring.cancel();
-            if (midFlight) { dragging = true; return true; }
+            if (midFlight) { dragging = true; setLayers(true); return true; }
             return false;
         }
         if (a == MotionEvent.ACTION_MOVE) {
             if (vt != null) vt.addMovement(e);
             float dy = e.getY() - downY;
-            if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(e.getX() - downX) * 1.2f && canPage(dy)) {
-                dragging = true;
-                lastY = e.getY();
-                return true;
+            if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(e.getX() - downX) * 1.2f) {
+                if (canPage(dy)) {
+                    dragging = true;
+                    lastY = e.getY();
+                    setLayers(true);
+                    boost(this);
+                    return true;
+                }
+                // last page and nothing left to scroll: hand an upward drag back to the shade so it can close
+                if (dy < 0 && nothingBelow() && getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
             }
         }
         return false;
@@ -118,6 +152,7 @@ final class Pager extends FrameLayout {
         float h = Math.max(1, getHeight());
         if (a == MotionEvent.ACTION_DOWN) { lastY = e.getY(); return true; }
         if (a == MotionEvent.ACTION_MOVE) {
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
             float dy = e.getY() - lastY;
             lastY = e.getY();
             float max = pages.size() - 1;
@@ -134,8 +169,7 @@ final class Pager extends FrameLayout {
             vt.recycle();
             vt = null;
             dragging = false;
-            int target = Math.round(pos + vPages * 0.22f);
-            goTo(target, vPages);
+            goTo(Math.round(pos + vPages * 0.22f), vPages);
             return true;
         }
         return true;

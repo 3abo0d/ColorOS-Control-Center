@@ -468,6 +468,7 @@ final class Overlay {
         final List<android.animation.Animator> wobbles = new ArrayList<>();
         int gM, gBaseY, gStep, gRowH, gCell, gGap;
         Pager pager;
+        final PageData[] pd = {new PageData(), new PageData()};
         int curPageIdx;
         final List<String> itemKeys = new ArrayList<>();
         final List<Integer> itemKinds = new ArrayList<>();
@@ -523,7 +524,7 @@ final class Overlay {
         void blurBehind(View except, boolean on) {
             try {
                 if (android.os.Build.VERSION.SDK_INT < 31) return;
-                android.graphics.RenderEffect fx = on ? android.graphics.RenderEffect.createBlurEffect(34f, 34f, android.graphics.Shader.TileMode.CLAMP) : null;
+                android.graphics.RenderEffect fx = on ? android.graphics.RenderEffect.createBlurEffect(20f, 20f, android.graphics.Shader.TileMode.CLAMP) : null;
                 for (int i = 0; i < getChildCount(); i++) { View ch = getChildAt(i); if (ch != except && ch.getTag() == null) ch.setRenderEffect(fx); }
             } catch (Throwable ignore) { }
         }
@@ -634,7 +635,7 @@ final class Overlay {
             return m;
         }
 
-        void savePos(java.util.Map<String, int[]> m) {
+        void writePos(java.util.Map<String, int[]> m) {
             StringBuilder sb = new StringBuilder();
             for (java.util.Map.Entry<String, int[]> en : m.entrySet()) {
                 if (sb.length() > 0) sb.append('|');
@@ -643,11 +644,40 @@ final class Overlay {
             layoutPrefs().edit().putString("tile_pos_v1", sb.toString()).apply();
         }
 
-        /** Current on-screen cell of every item, so later edits never reshuffle the others. */
-        java.util.Map<String, int[]> freezeLayout() {
+        /** Merge positions into the saved set so the other page keeps its layout. */
+        void savePos(java.util.Map<String, int[]> upd) {
+            java.util.Map<String, int[]> all = posMap();
+            all.putAll(upd);
+            writePos(all);
+        }
+
+        void removePos(String key) {
+            java.util.Map<String, int[]> all = posMap();
+            all.remove(key);
+            writePos(all);
+        }
+
+        int pageOf(String spec) {
+            for (String e : layoutPrefs().getString("tile_page_v1", "").split("\\|")) if (e.equals(spec)) return 1;
+            return 0;
+        }
+
+        void setPageOf(String spec, int page) {
+            StringBuilder sb = new StringBuilder();
+            for (String e : layoutPrefs().getString("tile_page_v1", "").split("\\|")) {
+                if (e.isEmpty() || e.equals(spec)) continue;
+                if (sb.length() > 0) sb.append('|');
+                sb.append(e);
+            }
+            if (page == 1) { if (sb.length() > 0) sb.append('|'); sb.append(spec.replace("|", "")); }
+            layoutPrefs().edit().putString("tile_page_v1", sb.toString()).apply();
+        }
+
+        /** Current on-screen cell of every item on a page, so later edits never reshuffle the others. */
+        java.util.Map<String, int[]> freezeLayout(PageData P) {
             java.util.LinkedHashMap<String, int[]> m = new java.util.LinkedHashMap<>();
-            for (int i = 0; i < itemKeys.size() && i < itemCells.size(); i++)
-                m.put(itemKeys.get(i), new int[]{itemCells.get(i)[0], itemCells.get(i)[1]});
+            for (int i = 0; i < P.keys.size() && i < P.cells.size(); i++)
+                m.put(P.keys.get(i), new int[]{P.cells.get(i)[0], P.cells.get(i)[1]});
             return m;
         }
 
@@ -690,12 +720,12 @@ final class Overlay {
             layoutPrefs().edit().putString("tile_size_v2", sb.toString()).apply();
         }
 
-        List<int[]> layoutCells(boolean[][] occ) {
+        List<int[]> layoutCells(PageData P, boolean[][] occ) {
             java.util.Map<String, int[]> pm = posMap();
-            int n = itemKeys.size();
+            int n = P.keys.size();
             int[][] res = new int[n][];
             for (int i = 0; i < n; i++) {
-                String key = itemKeys.get(i);
+                String key = P.keys.get(i);
                 int[] sz = sizeOf(key);
                 int[] p = pm.get(key);
                 if (p == null) p = defaultPos(key);
@@ -705,7 +735,7 @@ final class Overlay {
             }
             for (int i = 0; i < n; i++) {
                 if (res[i] != null) continue;
-                int[] sz = sizeOf(itemKeys.get(i));
+                int[] sz = sizeOf(P.keys.get(i));
                 boolean placed = false;
                 for (int r = 0; r + sz[1] <= occ.length && !placed; r++) {
                     for (int cI = 0; cI + sz[0] <= 4 && !placed; cI++) {
@@ -720,44 +750,44 @@ final class Overlay {
         }
 
         /** Drop an item on a cell: free cell moves it, an equal-size item swaps, small tiles in the way get pushed aside. */
-        boolean moveTo(int index, int col, int row) {
-            int[] me = itemCells.get(index);
+        boolean moveTo(PageData P, int index, int col, int row) {
+            int[] me = P.cells.get(index);
             if (col == me[0] && row == me[1]) return false;
             List<Integer> hit = new ArrayList<>();
-            for (int i = 0; i < itemCells.size(); i++) {
+            for (int i = 0; i < P.cells.size(); i++) {
                 if (i == index) continue;
-                int[] o = itemCells.get(i);
+                int[] o = P.cells.get(i);
                 if (col < o[0] + o[2] && o[0] < col + me[2] && row < o[1] + o[3] && o[1] < row + me[3]) hit.add(i);
             }
-            java.util.Map<String, int[]> m = freezeLayout();
-            String myKey = itemKeys.get(index);
+            java.util.Map<String, int[]> m = freezeLayout(P);
+            String myKey = P.keys.get(index);
             if (hit.size() == 1) {
                 int h0 = hit.get(0);
-                int[] o = itemCells.get(h0);
+                int[] o = P.cells.get(h0);
                 if (o[2] == me[2] && o[3] == me[3]) {
-                    m.put(itemKeys.get(h0), new int[]{me[0], me[1]});
+                    m.put(P.keys.get(h0), new int[]{me[0], me[1]});
                     m.put(myKey, new int[]{o[0], o[1]});
                     savePos(m);
                     if (getWidth() > 0) build(getWidth());
                     return true;
                 }
             }
-            for (int h0 : hit) if (itemKinds.get(h0) != 0) return false;
+            for (int h0 : hit) if (P.kinds.get(h0) != 0) return false;
             boolean[][] occ = new boolean[40][4];
-            for (int i = 0; i < itemCells.size(); i++) {
+            for (int i = 0; i < P.cells.size(); i++) {
                 if (i == index || hit.contains(i)) continue;
-                int[] o = itemCells.get(i);
+                int[] o = P.cells.get(i);
                 markCells(occ, o[0], o[1], o[2], o[3]);
             }
             if (!cellsFree(occ, col, row, me[2], me[3])) return false;
             markCells(occ, col, row, me[2], me[3]);
             m.put(myKey, new int[]{col, row});
             for (int h0 : hit) {
-                int[] o = itemCells.get(h0);
+                int[] o = P.cells.get(h0);
                 boolean placed = false;
                 for (int r = 0; r + o[3] <= occ.length && !placed; r++) {
                     for (int cI = 0; cI + o[2] <= 4 && !placed; cI++) {
-                        if (cellsFree(occ, cI, r, o[2], o[3])) { markCells(occ, cI, r, o[2], o[3]); m.put(itemKeys.get(h0), new int[]{cI, r}); placed = true; }
+                        if (cellsFree(occ, cI, r, o[2], o[3])) { markCells(occ, cI, r, o[2], o[3]); m.put(P.keys.get(h0), new int[]{cI, r}); placed = true; }
                     }
                 }
                 if (!placed) return false;
@@ -767,14 +797,14 @@ final class Overlay {
             return true;
         }
 
-        void applySize(int index, int nw, int nh) {
-            int[] me = itemCells.get(index);
-            java.util.Map<String, int[]> m = freezeLayout();
-            String sp = itemKeys.get(index);
+        void applySize(PageData P, int index, int nw, int nh) {
+            int[] me = P.cells.get(index);
+            java.util.Map<String, int[]> m = freezeLayout(P);
+            String sp = P.keys.get(index);
             boolean[][] occ = new boolean[40][4];
-            for (int i = 0; i < itemCells.size(); i++) {
+            for (int i = 0; i < P.cells.size(); i++) {
                 if (i == index) continue;
-                int[] o = itemCells.get(i);
+                int[] o = P.cells.get(i);
                 markCells(occ, o[0], o[1], o[2], o[3]);
             }
             int col = Math.min(me[0], 4 - nw), row = me[1];
@@ -792,28 +822,113 @@ final class Overlay {
             if (getWidth() > 0) build(getWidth());
         }
 
-        void setupEdit(final FrameLayout grid, final TileBtn b, final int index) {
+        /** Lays out one page's widgets and tiles on the free-cell grid; returns the number of rows used. */
+        int buildGrid(final PageData P, FrameLayout grid, List<Object> poolPage, boolean widgets, final Object[] q, List<Object> allTiles,
+                      int blockFill, int M, int step, int cell, int G, int rowH, int baseY, float d) {
+            final Context c = getContext();
+            P.keys.clear(); P.kinds.clear(); P.tiles.clear(); P.pos.clear();
+            if (widgets) {
+                String[] wk = {"w:block", "w:media", "w:bright", "w:volume"};
+                for (int i = 0; i < 4; i++) { P.keys.add(wk[i]); P.kinds.add(i + 1); P.tiles.add(null); }
+            }
+            for (Object t : poolPage) { P.keys.add(specOf(t)); P.kinds.add(0); P.tiles.add(t); }
+            final boolean[][] occ = new boolean[40][4];
+            P.cells = layoutCells(P, occ);
+            final boolean tapOpens = layoutPrefs().getInt("block_tap", 0) == 0;
+            int usedRows = 0;
+            for (int idx = 0; idx < P.keys.size(); idx++) {
+                int[] cc = P.cells.get(idx);
+                int tx = M + cc[0] * step, ty = baseY + cc[1] * rowH;
+                int wTile = cc[2] * cell + (cc[2] - 1) * G;
+                int hTile = (cc[3] - 1) * rowH + cell;
+                P.pos.add(new int[]{tx, ty, wTile, hTile, cc[0], cc[1], cc[2], cc[3]});
+                usedRows = Math.max(usedRows, cc[1] + cc[3]);
+                int kind = P.kinds.get(idx);
+                if (kind == 0) {
+                    TileBtn b0 = addTileSized(grid, P.tiles.get(idx), tx, ty, cell, wTile, hTile, true, c);
+                    if (editing) setupEdit(P, grid, b0, idx);
+                    continue;
+                }
+                Group g = new Group(c);
+                grid.addView(g, lp(tx, ty, wTile, hTile));
+                if (kind == 1) {
+                    GlassView block = new GlassView(c, blockFill, Math.round(30 * d));
+                    g.addView(block, new FrameLayout.LayoutParams(-1, -1));
+                    block.setOnLongClickListener(v -> { showConnectivityPage(); return true; });
+                    if (tapOpens) block.setOnClickListener(v -> showConnectivityPage());
+                    int qd = Math.round(Math.min(wTile / 2f, hTile / 2f) * 0.70f);
+                    for (int i = 0; i < 4; i++) {
+                        if (q[i] == null) continue;
+                        int qx = (i % 2) * (wTile / 2) + (wTile / 2 - qd) / 2;
+                        int qy = (i / 2) * (hTile / 2) + (hTile / 2 - qd) / 2;
+                        TileBtn qb = addTile(g, q[i], qx, qy, qd, false, c);
+                        qb.onLong = new Runnable() { @Override public void run() { showConnectivityPage(); } };
+                        if (tapOpens) qb.onTap = new Runnable() { @Override public void run() { showConnectivityPage(); } };
+                    }
+                } else if (kind == 2) {
+                    try {
+                        Media m = new Media(c, wTile, hTile);
+                        g.addView(m, new FrameLayout.LayoutParams(-1, -1));
+                        media = m;
+                    } catch (Throwable mt) { Hook.log("media init failed, tiles continue without it: " + mt); }
+                } else if (kind == 3) {
+                    bright = new Slider(c, false);
+                    g.addView(bright, new FrameLayout.LayoutParams(-1, -1));
+                } else {
+                    vol = new Slider(c, true);
+                    g.addView(vol, new FrameLayout.LayoutParams(-1, -1));
+                }
+                if (editing) setupWidgetEdit(P, g, idx);
+            }
+            if (editing) {
+                boolean plusDone = false;
+                for (int r = 0; r <= usedRows && r < 39; r++) {
+                    for (int cI = 0; cI < 4; cI++) {
+                        if (occ[r][cI]) continue;
+                        int ex = M + cI * step, ey = baseY + r * rowH;
+                        if (!plusDone) { addPlusSlot(grid, ex, ey, allTiles); plusDone = true; }
+                        else addEmptySlot(grid, ex, ey);
+                    }
+                }
+                usedRows = usedRows + 1;
+            }
+            return usedRows;
+        }
+
+        void setupEdit(final PageData P, final FrameLayout grid, final TileBtn b, final int index) {
             final Context c = getContext();
             b.editMode = true;
             wobble(b);
-            final int[] pp = itemPos.get(index);
+            final int[] pp = P.pos.get(index);
             final int x = pp[0], y = pp[1], wT = pp[2], hT = pp[3];
-            final String spec = itemKeys.get(index);
+            final String spec = P.keys.get(index);
             TextView badge = new TextView(c);
             badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
             badge.setTypeface(Fonts.semi(c)); badge.setGravity(Gravity.CENTER);
             badge.setBackground(new GlassBg(0xFF48484A, -1));
             badge.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    java.util.Map<String, int[]> keep = freezeLayout();
-                    keep.remove(spec);
-                    savePos(keep);
+                    savePos(freezeLayout(P));
+                    removePos(spec);
                     java.util.Set<String> vs = visibleSpecs(readTiles());
                     vs.remove(spec);
                     saveVisible(vs);
                 }
             });
             grid.addView(badge, lp(x - dp(c, 4), y - dp(c, 4), dp(c, 24), dp(c, 24)));
+
+            final int curPage = P == pd[1] ? 1 : 0;
+            Icons.V mv = new Icons.V(c, curPage == 0 ? "chevron-down" : "chevron-up", Color.WHITE);
+            mv.setBackground(new GlassBg(0xFF48484A, -1));
+            mv.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    savePos(freezeLayout(P));
+                    removePos(spec);
+                    setPageOf(spec, 1 - curPage);
+                    if (getWidth() > 0) build(getWidth());
+                }
+            });
+            grid.addView(mv, lp(x + wT - dp(c, 20), y - dp(c, 4), dp(c, 24), dp(c, 24)));
 
             final Handle hd = new Handle(c);
             grid.addView(hd, lp(x + wT - dp(c, 24), y + hT - dp(c, 24), dp(c, 34), dp(c, 34)));
@@ -845,7 +960,7 @@ final class Overlay {
                         return true;
                     }
                     if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                        if (a == MotionEvent.ACTION_UP && (nw != pp[6] || nh != pp[7])) applySize(index, nw, nh);
+                        if (a == MotionEvent.ACTION_UP && (nw != pp[6] || nh != pp[7])) applySize(P, index, nw, nh);
                         else {
                             lp0.width = wT; lp0.height = hT;
                             b.setLayoutParams(lp0);
@@ -878,7 +993,7 @@ final class Overlay {
                     if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                         int tcol = Math.max(0, Math.min(4 - pp[6], Math.round((x + dx - gM) / (float) gStep)));
                         int trow = Math.max(0, Math.min(38, Math.round((y + dy - gBaseY) / (float) gRowH)));
-                        boolean moved = a == MotionEvent.ACTION_UP && Math.abs(dx) + Math.abs(dy) > dp(c, 12) && moveTo(index, tcol, trow);
+                        boolean moved = a == MotionEvent.ACTION_UP && Math.abs(dx) + Math.abs(dy) > dp(c, 12) && moveTo(P, index, tcol, trow);
                         if (!moved) {
                             v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(260L)
                                     .setInterpolator(new Spring(0.55f, 12f)).start();
@@ -891,12 +1006,12 @@ final class Overlay {
         }
 
         /** Edit mode for the connectivity block, media card and sliders: drag the whole widget; tap a block slot to swap its tile. */
-        void setupWidgetEdit(final Group g, final int index) {
+        void setupWidgetEdit(final PageData P, final Group g, final int index) {
             final Context c = getContext();
             g.intercept = true;
             wobble(g);
-            final int[] pp = itemPos.get(index);
-            final int kind = itemKinds.get(index);
+            final int[] pp = P.pos.get(index);
+            final int kind = P.kinds.get(index);
             final float[] down = new float[2];
             g.setOnTouchListener(new View.OnTouchListener() {
                 @Override public boolean onTouch(View v, MotionEvent e) {
@@ -916,7 +1031,7 @@ final class Overlay {
                         if (a == MotionEvent.ACTION_UP && Math.abs(dx) + Math.abs(dy) > dp(c, 12)) {
                             int tcol = Math.max(0, Math.min(4 - pp[6], Math.round((pp[0] + dx - gM) / (float) gStep)));
                             int trow = Math.max(0, Math.min(38, Math.round((pp[1] + dy - gBaseY) / (float) gRowH)));
-                            moved = moveTo(index, tcol, trow);
+                            moved = moveTo(P, index, tcol, trow);
                         } else if (a == MotionEvent.ACTION_UP && kind == 1) {
                             int slot = (e.getX() > pp[2] / 2f ? 1 : 0) + (e.getY() > pp[3] / 2f ? 2 : 0);
                             showBlockSlotPicker(slot);
@@ -990,6 +1105,7 @@ final class Overlay {
                 final Context c = getContext();
                 final List<Object> tiles = lastTiles;
                 final java.util.Set<String> vis = visibleSpecs(tiles);
+                final int addPage = pager != null && pager.curPage() == 2 ? 1 : 0;
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
                 boolean any = false;
@@ -1000,7 +1116,7 @@ final class Overlay {
                     if (!any) col.addView(Ui.header(c, "Removed from your layout"));
                     any = true;
                     col.addView(previewRow(sp, displayName(t), "Hidden", "Add", new Runnable() {
-                        @Override public void run() { vis.add(sp); saveVisible(vis); }
+                        @Override public void run() { vis.add(sp); setPageOf(sp, addPage); saveVisible(vis); }
                     }));
                 }
                 List<String[]> avail = availableSpecs();
@@ -1011,6 +1127,7 @@ final class Overlay {
                         @Override public void run() {
                             hostAdd(a[0]);
                             vis.add(a[0]);
+                            setPageOf(a[0], addPage);
                             saveVisible(vis);
                             main.postDelayed(rebuildRun, 900L);
                             main.postDelayed(rebuildRun, 2200L);
@@ -1070,6 +1187,7 @@ final class Overlay {
                 col.addView(Ui.segmented(c, "Motion", new String[]{"Off", "Subtle", "Bouncy"}, pf.getInt("anim_level", 2), i -> pf.edit().putInt("anim_level", i).apply()));
                 col.addView(Ui.segmented(c, "Real blur", new String[]{"Off", "On"}, pf.getInt("real_blur", 1), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                col.addView(Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
                 col.addView(Ui.header(c, "Layout"));
                 col.addView(Ui.seek(c, "Tile size (dp)", 56, 80, pf.getInt("tile_unit_dp", REF_TILE_UNIT_DP), i -> { pf.edit().putInt("tile_unit_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
@@ -1546,70 +1664,11 @@ final class Overlay {
                     for (Object o : pref) if (o != null) first.add(o);
                     pool.addAll(0, first);
                 }
-
-                itemKeys.clear(); itemKinds.clear(); itemTiles.clear(); itemPos.clear();
-                String[] wk = {"w:block", "w:media", "w:bright", "w:volume"};
-                for (int i = 0; i < 4; i++) { itemKeys.add(wk[i]); itemKinds.add(i + 1); itemTiles.add(null); }
-                for (Object t : pool) { itemKeys.add(specOf(t)); itemKinds.add(0); itemTiles.add(t); }
                 lowerSnapshot = new ArrayList<>(pool);
-                final boolean[][] occ = new boolean[40][4];
-                itemCells = layoutCells(occ);
-                int usedRows = 0;
+                List<Object> pool0 = new ArrayList<>(), pool1 = new ArrayList<>();
+                for (Object t : pool) (pageOf(specOf(t)) == 1 ? pool1 : pool0).add(t);
                 media = null;
-                for (int idx = 0; idx < itemKeys.size(); idx++) {
-                    int[] cc = itemCells.get(idx);
-                    int tx = M + cc[0] * step, ty = baseY + cc[1] * rowH;
-                    int wTile = cc[2] * cell + (cc[2] - 1) * G;
-                    int hTile = (cc[3] - 1) * rowH + cell;
-                    itemPos.add(new int[]{tx, ty, wTile, hTile, cc[0], cc[1], cc[2], cc[3]});
-                    usedRows = Math.max(usedRows, cc[1] + cc[3]);
-                    int kind = itemKinds.get(idx);
-                    if (kind == 0) {
-                        TileBtn b0 = addTileSized(grid, itemTiles.get(idx), tx, ty, cell, wTile, hTile, true, c);
-                        if (editing) setupEdit(grid, b0, idx);
-                        continue;
-                    }
-                    Group g = new Group(c);
-                    grid.addView(g, lp(tx, ty, wTile, hTile));
-                    if (kind == 1) {
-                        GlassView block = new GlassView(c, blockFill, Math.round(30 * d));
-                        g.addView(block, new FrameLayout.LayoutParams(-1, -1));
-                        block.setOnLongClickListener(v -> { showConnectivityPage(); return true; });
-                        int qd = Math.round(Math.min(wTile / 2f, hTile / 2f) * 0.70f);
-                        for (int i = 0; i < 4; i++) {
-                            if (q[i] == null) continue;
-                            int qx = (i % 2) * (wTile / 2) + (wTile / 2 - qd) / 2;
-                            int qy = (i / 2) * (hTile / 2) + (hTile / 2 - qd) / 2;
-                            TileBtn qb = addTile(g, q[i], qx, qy, qd, false, c);
-                            qb.onLong = new Runnable() { @Override public void run() { showConnectivityPage(); } };
-                        }
-                    } else if (kind == 2) {
-                        try {
-                            Media m = new Media(c, wTile, hTile);
-                            g.addView(m, new FrameLayout.LayoutParams(-1, -1));
-                            media = m;
-                        } catch (Throwable mt) { Hook.log("media init failed, tiles continue without it: " + mt); }
-                    } else if (kind == 3) {
-                        bright = new Slider(c, false);
-                        g.addView(bright, new FrameLayout.LayoutParams(-1, -1));
-                    } else {
-                        vol = new Slider(c, true);
-                        g.addView(vol, new FrameLayout.LayoutParams(-1, -1));
-                    }
-                    if (editing) setupWidgetEdit(g, idx);
-                }
-                if (editing) {
-                    boolean plusDone = false;
-                    for (int r = 0; r <= usedRows && r < 39; r++) {
-                        for (int cI = 0; cI < 4; cI++) {
-                            if (occ[r][cI]) continue;
-                            int ex = M + cI * step, ey = baseY + r * rowH;
-                            if (!plusDone) { addPlusSlot(grid, ex, ey, allTiles); plusDone = true; }
-                            else addEmptySlot(grid, ex, ey);
-                        }
-                    }
-                    usedRows = usedRows + 1;
-                }
+                int usedRows = buildGrid(pd[0], grid, pool0, true, q, allTiles, blockFill, M, step, cell, G, rowH, baseY, d);
                 int rows = usedRows;
                 int total = baseY + rows * rowH + Math.round(140 * d);
                 FrameLayout.LayoutParams gridParams = new FrameLayout.LayoutParams(layoutW, total, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -1629,41 +1688,32 @@ final class Overlay {
                 msv.setVerticalScrollBarEnabled(false);
                 msv.setOverScrollMode(View.OVER_SCROLL_NEVER);
                 FrameLayout mg = new FrameLayout(c);
+                mg.setClipChildren(false);
                 TextView mt = new TextView(c);
-                mt.setText("More controls"); mt.setTextColor(Color.WHITE); mt.setTextSize(18);
+                mt.setText("Home"); mt.setTextColor(Color.WHITE); mt.setTextSize(18);
                 mt.setTypeface(Fonts.semi(c)); mt.setGravity(Gravity.CENTER_VERTICAL);
                 mg.addView(mt, lp(M, top, layoutW / 2, headH));
-                List<Object> hiddenTiles = new ArrayList<>();
-                java.util.Set<String> visSet = visibleSpecs(allTiles);
-                for (Object t : allTiles) if (!visSet.contains(specOf(t))) hiddenTiles.add(t);
-                int mRows = 0;
-                int mTop = top + headH + dp(c, 12);
-                if (hiddenTiles.isEmpty()) {
+                int rows2 = buildGrid(pd[1], mg, pool1, false, q, allTiles, blockFill, M, step, cell, G, rowH, baseY, d);
+                if (pool1.isEmpty() && !editing) {
                     TextView hint = new TextView(c);
-                    hint.setText("Tiles you remove from the first page show up here.\nUse the pencil to edit the layout.");
+                    hint.setText("A second page for your controls.\nTap the pencil, then the arrow on a tile to move it here.");
                     hint.setTextColor(0x99FFFFFF); hint.setTextSize(14);
-                    mg.addView(hint, lp(M, mTop, layoutW - 2 * M, dp(c, 60)));
-                    mRows = 1;
-                } else {
-                    for (int i = 0; i < hiddenTiles.size(); i++) {
-                        addTile(mg, hiddenTiles.get(i), M + (i % 4) * step, mTop + (i / 4) * rowH, cell, true, c);
-                        mRows = i / 4 + 1;
-                    }
+                    mg.addView(hint, lp(M, baseY, layoutW - 2 * M, dp(c, 70)));
                 }
-                msv.addView(mg, new FrameLayout.LayoutParams(layoutW, mTop + mRows * rowH + Math.round(140 * d), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+                msv.addView(mg, new FrameLayout.LayoutParams(layoutW, baseY + rows2 * rowH + Math.round(140 * d), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
                 final Pager pg2 = new Pager(c);
                 pg2.addPage(sv);
                 pg2.addPage(musicPage);
                 pg2.addPage(msv);
                 pager = pg2;
-                pg2.locked = editing;
+                pg2.locked = false;
                 addView(pg2, new FrameLayout.LayoutParams(-1, -1));
 
                 final LinearLayout rail = new LinearLayout(c);
                 rail.setOrientation(LinearLayout.VERTICAL);
                 rail.setTag("rail");
-                final String[] ricons = {"layout-grid", "music", "more"};
+                final String[] ricons = {"heart", "music", "house"};
                 final List<FrameLayout> rb = new ArrayList<>();
                 final List<Icons.V> ri = new ArrayList<>();
                 for (int i = 0; i < 3; i++) {
@@ -1690,9 +1740,10 @@ final class Overlay {
                 };
                 FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
                 rlp.rightMargin = dp(c, 4);
-                rail.setVisibility(editing ? View.GONE : View.VISIBLE);
+                rail.setVisibility(View.VISIBLE);
                 addView(rail, rlp);
-                pg2.jumpTo(editing ? 0 : curPageIdx);
+                pg2.jumpTo(curPageIdx);
+                Pager.boost(this);
                 if (keepSheet != null) {
                     addView(keepSheet, new FrameLayout.LayoutParams(-1, -1));
                     page = keepSheet;
@@ -1813,6 +1864,7 @@ final class Overlay {
         final Object tile;
         boolean editMode;
         Runnable onLong;
+        Runnable onTap;
 
         TileBtn(Context c, final ClassLoader cl, final Object tile, int dia) {
             super(c);
@@ -1847,7 +1899,11 @@ final class Overlay {
                 }
             });
             setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { if (!editMode) tileCall(cl, tile, "click"); }
+                @Override public void onClick(View v) {
+                    if (editMode) return;
+                    if (onTap != null) { onTap.run(); return; }
+                    tileCall(cl, tile, "click");
+                }
             });
             setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
@@ -2131,7 +2187,9 @@ final class Overlay {
                 c.drawRect(0, h * (1f - shown), w, h, fill);
                 c.restore();
                 rf.set(0, 0, w, h);
+                Glow.cheap = dragging || Math.abs(value - shown) > 0.003f;
                 Glow.draw(c, rf, r, isVol ? 0xFF0A84FF : 0xFFFFD60A, 0.55f);
+                Glow.cheap = false;
                 int glyphColor = shown > 0.12f ? (isVol ? 0xFF32ADE6 : 0xFFFFC400) : Color.WHITE;
                 Glyph.draw(c, isVol ? Glyph.SPEAKER : Glyph.SUN, w / 2f, h - w * 0.55f, w * 0.48f, glyphColor);
             } catch (Throwable t) { /* skip frame */ }
@@ -2371,6 +2429,10 @@ final class Overlay {
                 final CardShell shell = new CardShell(c);
                 shell.setBackgroundColor(0xFF3C3C40);
                 shell.fill = full;
+                if (full) {
+                    shell.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xB32C2C5A, 0xB31A3A5C, 0xB31C1C1E}));
+                    shell.addView(new GlassView(c, 0x14000000, 0), new FrameLayout.LayoutParams(-1, -1));
+                }
                 shell.setClickable(true);
                 shell.setClipToOutline(true);
                 shell.setOutlineProvider(new ViewOutlineProvider() {
@@ -2558,6 +2620,15 @@ final class Overlay {
         }
     }
 
+    /** Items (widgets and tiles) laid out on one Control Center page. */
+    static final class PageData {
+        final List<String> keys = new ArrayList<>();
+        final List<Integer> kinds = new ArrayList<>();
+        final List<Object> tiles = new ArrayList<>();
+        final List<int[]> pos = new ArrayList<>();
+        List<int[]> cells = new ArrayList<>();
+    }
+
     /** Container for a movable widget; in edit mode it swallows touches so the whole widget can be dragged. */
     static final class Group extends FrameLayout {
         boolean intercept;
@@ -2598,6 +2669,7 @@ final class Overlay {
     static final class Glow {
         static int level = 2; // 0 off, 1 soft, 2 bright
         static boolean realBlur = true;
+        static boolean cheap;
         static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
         static final Path CLIP = new Path();
         static final RectF IN = new RectF();
@@ -2621,7 +2693,7 @@ final class Overlay {
                 P.setMaskFilter(bf);
                 P.setColor(0x00FFFFFF | (Math.round(255 * 0.20f * k) << 24));
                 IN.set(r.left + sw * 0.2f, r.top + sw * 0.2f, r.right - sw * 0.2f, r.bottom - sw * 0.2f);
-                c.drawRoundRect(IN, rad, rad, P);
+                if (!cheap) c.drawRoundRect(IN, rad, rad, P);
                 P.setMaskFilter(null);
                 P.setStrokeWidth(Math.max(1f, w * 0.010f));
                 P.setColor(0x00FFFFFF | (Math.round(255 * 0.55f * k) << 24));
