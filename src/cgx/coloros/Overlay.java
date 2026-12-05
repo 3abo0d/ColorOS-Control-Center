@@ -288,7 +288,7 @@ final class Overlay {
                 if (value.length() > 0) value.append('|');
                 value.append(spec.replace("|", ""));
             }
-            layoutPrefs().edit().putString(PREF_TILE_ORDER, value.toString()).apply();
+            layoutPrefs().edit().putString(PREF_TILE_ORDER, value.toString()).remove("tile_pos_v1").apply();
             if (getWidth() > 0) build(getWidth());
         }
 
@@ -468,6 +468,7 @@ final class Overlay {
         final List<android.animation.Animator> wobbles = new ArrayList<>();
         int gM, gBaseY, gStep, gRowH, gCell, gGap;
         final List<int[]> lowerPos = new ArrayList<>();
+        List<int[]> lowerCells = new ArrayList<>();
         List<Object> lastTiles = new ArrayList<>();
         final Runnable rebuildRun = new Runnable() { @Override public void run() { if (getWidth() > 0) build(getWidth()); } };
 
@@ -598,12 +599,152 @@ final class Overlay {
             saveOrder(out);
         }
 
+        static boolean cellsFree(boolean[][] occ, int c0, int r0, int w, int h) {
+            if (r0 < 0 || r0 + h > occ.length || c0 < 0 || c0 + w > 4) return false;
+            for (int r = r0; r < r0 + h; r++) for (int cI = c0; cI < c0 + w; cI++) if (occ[r][cI]) return false;
+            return true;
+        }
+
+        static void markCells(boolean[][] occ, int c0, int r0, int w, int h) {
+            for (int r = r0; r < r0 + h && r < occ.length; r++) for (int cI = c0; cI < c0 + w && cI < 4; cI++) occ[r][cI] = true;
+        }
+
+        java.util.Map<String, int[]> posMap() {
+            java.util.LinkedHashMap<String, int[]> m = new java.util.LinkedHashMap<>();
+            for (String e : layoutPrefs().getString("tile_pos_v1", "").split("\\|")) {
+                int bI = e.lastIndexOf(':');
+                if (bI <= 0) continue;
+                int aI = e.lastIndexOf(':', bI - 1);
+                if (aI <= 0) continue;
+                try { m.put(e.substring(0, aI), new int[]{Integer.parseInt(e.substring(aI + 1, bI)), Integer.parseInt(e.substring(bI + 1))}); }
+                catch (Throwable ignore) { }
+            }
+            return m;
+        }
+
+        void savePos(java.util.Map<String, int[]> m) {
+            StringBuilder sb = new StringBuilder();
+            for (java.util.Map.Entry<String, int[]> en : m.entrySet()) {
+                if (sb.length() > 0) sb.append('|');
+                sb.append(en.getKey().replace("|", "")).append(':').append(en.getValue()[0]).append(':').append(en.getValue()[1]);
+            }
+            layoutPrefs().edit().putString("tile_pos_v1", sb.toString()).apply();
+        }
+
+        /** Current on-screen cell of every lower tile, so later edits never reshuffle the others. */
+        java.util.Map<String, int[]> freezeLayout() {
+            java.util.LinkedHashMap<String, int[]> m = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < lowerSnapshot.size() && i < lowerCells.size(); i++)
+                m.put(specOf(lowerSnapshot.get(i)), new int[]{lowerCells.get(i)[0], lowerCells.get(i)[1]});
+            return m;
+        }
+
+        int[] sizeOf(String spec) {
+            for (String e : layoutPrefs().getString("tile_size_v2", "").split("\\|")) {
+                int i = e.lastIndexOf(':');
+                if (i <= 0 || !e.substring(0, i).equals(spec)) continue;
+                try {
+                    String[] wh = e.substring(i + 1).split("x");
+                    return new int[]{Math.max(1, Math.min(4, Integer.parseInt(wh[0]))), Math.max(1, Math.min(3, Integer.parseInt(wh[1])))};
+                } catch (Throwable ignore) { }
+            }
+            return new int[]{1, 1};
+        }
+
+        void putSize(String spec, int w, int h) {
+            StringBuilder sb = new StringBuilder();
+            for (String e : layoutPrefs().getString("tile_size_v2", "").split("\\|")) {
+                int i = e.lastIndexOf(':');
+                if (e.isEmpty() || (i > 0 && e.substring(0, i).equals(spec))) continue;
+                if (sb.length() > 0) sb.append('|');
+                sb.append(e);
+            }
+            if (w > 1 || h > 1) { if (sb.length() > 0) sb.append('|'); sb.append(spec).append(':').append(w).append('x').append(h); }
+            layoutPrefs().edit().putString("tile_size_v2", sb.toString()).apply();
+        }
+
+        List<int[]> layoutCells(List<Object> pool, boolean[][] occ) {
+            java.util.Map<String, int[]> pm = posMap();
+            int n = pool.size();
+            int[][] res = new int[n][];
+            for (int i = 0; i < n; i++) {
+                String sp = specOf(pool.get(i));
+                int[] sz = sizeOf(sp);
+                int[] p = pm.get(sp);
+                if (p == null) continue;
+                int c0 = Math.max(0, Math.min(p[0], 4 - sz[0])), r0 = Math.max(0, p[1]);
+                if (cellsFree(occ, c0, r0, sz[0], sz[1])) { markCells(occ, c0, r0, sz[0], sz[1]); res[i] = new int[]{c0, r0, sz[0], sz[1]}; }
+            }
+            for (int i = 0; i < n; i++) {
+                if (res[i] != null) continue;
+                int[] sz = sizeOf(specOf(pool.get(i)));
+                boolean placed = false;
+                for (int r = 0; r + sz[1] <= occ.length && !placed; r++) {
+                    for (int cI = 0; cI + sz[0] <= 4 && !placed; cI++) {
+                        if (cellsFree(occ, cI, r, sz[0], sz[1])) { markCells(occ, cI, r, sz[0], sz[1]); res[i] = new int[]{cI, r, sz[0], sz[1]}; placed = true; }
+                    }
+                }
+                if (!placed) res[i] = new int[]{0, 0, 1, 1};
+            }
+            List<int[]> out = new ArrayList<>();
+            for (int[] r : res) out.add(r);
+            return out;
+        }
+
+        /** Drop a tile on a grid cell: free cell moves it, an equal-sized tile there swaps places. */
+        boolean moveTo(int index, int col, int row) {
+            int[] me = lowerCells.get(index);
+            List<Integer> hit = new ArrayList<>();
+            for (int i = 0; i < lowerCells.size(); i++) {
+                if (i == index) continue;
+                int[] o = lowerCells.get(i);
+                if (col < o[0] + o[2] && o[0] < col + me[2] && row < o[1] + o[3] && o[1] < row + me[3]) hit.add(i);
+            }
+            java.util.Map<String, int[]> m = freezeLayout();
+            String mySpec = specOf(lowerSnapshot.get(index));
+            if (hit.isEmpty()) m.put(mySpec, new int[]{col, row});
+            else if (hit.size() == 1) {
+                int[] o = lowerCells.get(hit.get(0));
+                if (o[2] != me[2] || o[3] != me[3]) return false;
+                m.put(specOf(lowerSnapshot.get(hit.get(0))), new int[]{me[0], me[1]});
+                m.put(mySpec, new int[]{o[0], o[1]});
+            } else return false;
+            savePos(m);
+            if (getWidth() > 0) build(getWidth());
+            return true;
+        }
+
+        void applySize(int index, int nw, int nh) {
+            int[] me = lowerCells.get(index);
+            java.util.Map<String, int[]> m = freezeLayout();
+            String sp = specOf(lowerSnapshot.get(index));
+            boolean[][] occ = new boolean[40][4];
+            for (int i = 0; i < lowerCells.size(); i++) {
+                if (i == index) continue;
+                int[] o = lowerCells.get(i);
+                markCells(occ, o[0], o[1], o[2], o[3]);
+            }
+            int col = Math.min(me[0], 4 - nw), row = me[1];
+            if (!cellsFree(occ, col, row, nw, nh)) {
+                boolean found = false;
+                for (int r = 0; r + nh <= occ.length && !found; r++) {
+                    for (int cI = 0; cI + nw <= 4 && !found; cI++) {
+                        if (cellsFree(occ, cI, r, nw, nh)) { col = cI; row = r; found = true; }
+                    }
+                }
+            }
+            m.put(sp, new int[]{col, row});
+            savePos(m);
+            putSize(sp, nw, nh);
+            if (getWidth() > 0) build(getWidth());
+        }
+
         void setupEdit(final FrameLayout grid, final TileBtn b, final int index) {
             final Context c = getContext();
             b.editMode = true;
             wobble(b);
             final int[] pp = lowerPos.get(index);
-            final int x = pp[0], y = pp[1];
+            final int x = pp[0], y = pp[1], wT = pp[2], hT = pp[3];
             final String spec = specOf(b.tile);
             TextView badge = new TextView(c);
             badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
@@ -611,18 +752,58 @@ final class Overlay {
             badge.setBackground(new GlassBg(0xFF48484A, -1));
             badge.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    java.util.Map<String, int[]> keep = freezeLayout();
+                    keep.remove(spec);
+                    savePos(keep);
                     java.util.Set<String> vs = visibleSpecs(readTiles());
                     vs.remove(spec);
                     saveVisible(vs);
                 }
             });
             grid.addView(badge, lp(x - dp(c, 4), y - dp(c, 4), dp(c, 24), dp(c, 24)));
-            Icons.V rz = new Icons.V(c, "resize", Color.WHITE);
-            rz.setBackground(new GlassBg(0xFF48484A, -1));
-            rz.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { setSpan(spec, pp[3] == 1 ? 2 : (pp[3] == 2 ? 4 : 1)); }
+
+            final Handle hd = new Handle(c);
+            grid.addView(hd, lp(x + wT - dp(c, 24), y + hT - dp(c, 24), dp(c, 34), dp(c, 34)));
+            hd.setOnTouchListener(new View.OnTouchListener() {
+                float sx, sy;
+                int nw = pp[6], nh = pp[7];
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    int a = e.getActionMasked();
+                    if (a == MotionEvent.ACTION_DOWN) {
+                        sx = e.getRawX(); sy = e.getRawY(); nw = pp[6]; nh = pp[7];
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                        v.bringToFront();
+                        return true;
+                    }
+                    float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
+                    int w2 = Math.max(1, Math.min(4 - pp[4], Math.round((wT + dx + gGap) / (float) gStep)));
+                    int h2 = Math.max(1, Math.min(3, 1 + Math.round((hT + dy - gCell) / (float) gRowH)));
+                    android.view.ViewGroup.LayoutParams lp0 = b.getLayoutParams();
+                    if (a == MotionEvent.ACTION_MOVE) {
+                        if (w2 != nw || h2 != nh) {
+                            nw = w2; nh = h2;
+                            lp0.width = nw * gCell + (nw - 1) * gGap;
+                            lp0.height = (nh - 1) * gRowH + gCell;
+                            b.setLayoutParams(lp0);
+                            hd.setTranslationX(lp0.width - wT);
+                            hd.setTranslationY(lp0.height - hT);
+                            if (b.labelView != null) b.labelView.setAlpha(0.3f);
+                        }
+                        return true;
+                    }
+                    if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                        if (a == MotionEvent.ACTION_UP && (nw != pp[6] || nh != pp[7])) applySize(index, nw, nh);
+                        else {
+                            lp0.width = wT; lp0.height = hT;
+                            b.setLayoutParams(lp0);
+                            hd.setTranslationX(0f); hd.setTranslationY(0f);
+                            if (b.labelView != null) b.labelView.setAlpha(1f);
+                        }
+                    }
+                    return true;
+                }
             });
-            grid.addView(rz, lp(x + pp[2] - dp(c, 20), y + gCell - dp(c, 20), dp(c, 24), dp(c, 24)));
+
             final float[] down = new float[2];
             b.setOnTouchListener(new View.OnTouchListener() {
                 @Override public boolean onTouch(View v, MotionEvent e) {
@@ -632,7 +813,7 @@ final class Overlay {
                         if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
                         v.bringToFront();
                         v.animate().cancel();
-                        v.animate().scaleX(1.12f).scaleY(1.12f).setDuration(120L).start();
+                        v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(120L).start();
                         return true;
                     }
                     float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
@@ -642,25 +823,25 @@ final class Overlay {
                         return true;
                     }
                     if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                        float cxp = x + pp[2] / 2f + dx, cyp = y + gCell / 2f + dy;
-                        int target = index;
-                        float best = Float.MAX_VALUE;
-                        for (int i = 0; i < lowerPos.size(); i++) {
-                            int[] q2 = lowerPos.get(i);
-                            float ddx = cxp - (q2[0] + q2[2] / 2f), ddy = cyp - (q2[1] + gCell / 2f);
-                            float dd = ddx * ddx + ddy * ddy;
-                            if (dd < best) { best = dd; target = i; }
-                        }
-                        if (a == MotionEvent.ACTION_UP && target != index && Math.abs(dx) + Math.abs(dy) > dp(c, 12)) {
-                            reorderLower(index, target);
-                        } else {
-                            v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(220L).start();
+                        int tcol = Math.max(0, Math.min(4 - pp[6], Math.round((x + dx - gM) / (float) gStep)));
+                        int trow = Math.max(0, Math.min(38, Math.round((y + dy - gBaseY) / (float) gRowH)));
+                        boolean moved = a == MotionEvent.ACTION_UP && (tcol != pp[4] || trow != pp[5])
+                                && Math.abs(dx) + Math.abs(dy) > dp(c, 12) && moveTo(index, tcol, trow);
+                        if (!moved) {
+                            v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(260L)
+                                    .setInterpolator(new Spring(0.55f, 12f)).start();
                             if (b.labelView != null) b.labelView.animate().translationX(0f).translationY(0f).setDuration(220L).start();
                         }
                     }
                     return true;
                 }
             });
+        }
+
+        void addEmptySlot(FrameLayout grid, int x, int y) {
+            View f = new View(getContext());
+            f.setBackground(new GlassBg(0x0AFFFFFF, -1));
+            grid.addView(f, lp(x, y, gCell, gCell));
         }
 
         void addPlusSlot(FrameLayout grid, int x, int y, final List<Object> allTiles) {
@@ -1173,25 +1354,33 @@ final class Overlay {
                 gM = M; gBaseY = baseY; gStep = step; gRowH = rowH; gCell = cell; gGap = G;
                 lowerSnapshot = new ArrayList<>(pool);
                 lowerPos.clear();
-                int colN = 0, rowN = 0;
+                final boolean[][] occ = new boolean[40][4];
+                lowerCells = layoutCells(pool, occ);
+                int usedRows = 0;
                 for (Object t : pool) {
-                    int span = spanOf(specOf(t));
-                    if (colN + span > 4) { colN = 0; rowN++; }
-                    int x = M + colN * step, y = baseY + rowN * rowH;
-                    int wTile = span * cell + (span - 1) * G;
-                    lowerPos.add(new int[]{x, y, wTile, span});
-                    TileBtn b = addTile(grid, t, x, y, cell, wTile, true, c);
+                    int[] cc = lowerCells.get(idx);
+                    int tx = M + cc[0] * step, ty = baseY + cc[1] * rowH;
+                    int wTile = cc[2] * cell + (cc[2] - 1) * G;
+                    int hTile = (cc[3] - 1) * rowH + cell;
+                    lowerPos.add(new int[]{tx, ty, wTile, hTile, cc[0], cc[1], cc[2], cc[3]});
+                    TileBtn b = addTileSized(grid, t, tx, ty, cell, wTile, hTile, true, c);
                     if (editing) setupEdit(grid, b, idx);
+                    usedRows = Math.max(usedRows, cc[1] + cc[3]);
                     idx++;
-                    colN += span;
-                    if (colN >= 4) { colN = 0; rowN++; }
                 }
                 if (editing) {
-                    addPlusSlot(grid, M + colN * step, baseY + rowN * rowH, allTiles);
-                    colN++;
-                    if (colN >= 4) { colN = 0; rowN++; }
+                    boolean plusDone = false;
+                    for (int r = 0; r <= usedRows && r < 39; r++) {
+                        for (int cI = 0; cI < 4; cI++) {
+                            if (occ[r][cI]) continue;
+                            int ex = M + cI * step, ey = baseY + r * rowH;
+                            if (!plusDone) { addPlusSlot(grid, ex, ey, allTiles); plusDone = true; }
+                            else addEmptySlot(grid, ex, ey);
+                        }
+                    }
+                    usedRows = usedRows + 1;
                 }
-                int rows = rowN + (colN > 0 ? 1 : 0);
+                int rows = usedRows;
                 int total = baseY + rows * rowH + Math.round(140 * d);
                 FrameLayout.LayoutParams gridParams = new FrameLayout.LayoutParams(layoutW, total, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
                 sv.addView(grid, gridParams);
@@ -1214,10 +1403,16 @@ final class Overlay {
         }
 
         TileBtn addTile(FrameLayout grid, Object tile, int x, int y, int dia, int wTile, boolean label, Context c) {
+            return addTileSized(grid, tile, x, y, dia, wTile, dia, label, c);
+        }
+
+        TileBtn addTileSized(FrameLayout grid, Object tile, int x, int y, int dia, int wTile, int hTile, boolean label, Context c) {
             TileBtn b = new TileBtn(c, cl, tile, dia);
-            final boolean wide = wTile > dia + 2;
+            final boolean tall = hTile > dia + 2;
+            final boolean wide = !tall && wTile > dia + 2;
             if (wide) b.setWide(dia);
-            grid.addView(b, lp(x, y, wTile, dia));
+            if (tall) b.setTall(dia);
+            grid.addView(b, lp(x, y, wTile, hTile));
             btns.put(tile, b);
             if (label) {
                 TextView tv = new TextView(c);
@@ -1233,6 +1428,12 @@ final class Overlay {
                     tv.setTextSize(14); tv.setTextColor(Color.WHITE); tv.setTypeface(Fonts.semi(c));
                     tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
                     grid.addView(tv, lp(lx, y, Math.max(dp(c, 20), wTile - (lx - x) - dp(c, 12)), dia));
+                } else if (tall) {
+                    int tpad = Math.round(dia * 0.23f);
+                    tv.setTextSize(16); tv.setTextColor(Color.WHITE); tv.setTypeface(Fonts.semi(c));
+                    tv.setSingleLine(false); tv.setMaxLines(2);
+                    tv.setGravity(Gravity.BOTTOM | Gravity.START);
+                    grid.addView(tv, lp(x + tpad, y + hTile - dp(c, 62), wTile - 2 * tpad, dp(c, 50)));
                 } else {
                     grid.addView(tv, lp(x - dp(c, 4), y + dia + dp(c, 3), dia + dp(c, 8), dp(c, 20)));
                 }
@@ -1345,6 +1546,15 @@ final class Overlay {
         }
 
 
+        void setTall(int dia) {
+            int pad = Math.round(dia * 0.23f);
+            FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) icon.getLayoutParams();
+            ip.gravity = Gravity.TOP | Gravity.START;
+            ip.leftMargin = pad; ip.topMargin = pad / 2;
+            icon.setLayoutParams(ip);
+            bg.setRadius(Math.round(34 * getContext().getResources().getDisplayMetrics().density));
+        }
+
         void setWide(int dia) {
             int pad = Math.round(dia * 0.23f);
             FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) icon.getLayoutParams();
@@ -1436,32 +1646,47 @@ final class Overlay {
             fill.setColor(0xEBFFFFFF);
             anim = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
             setContentDescription(isVol ? "Volume slider. Tap for expanded control" : "Brightness slider. Tap for expanded control");
-            setOnLongClickListener(v -> { showExpandedControl(); return true; });
             pull();
+        }
+
+        static CC ccOf(View v) {
+            android.view.ViewParent p = v.getParent();
+            while (p != null) { if (p instanceof CC) return (CC) p; p = p.getParent(); }
+            return null;
         }
 
         void showExpandedControl() {
             try {
+                final CC host = ccOf(this);
+                if (host == null || inPage) return;
                 final Context c = getContext();
-                LinearLayout panel = new LinearLayout(c);
-                panel.setOrientation(LinearLayout.VERTICAL);
-                int pad = dp(c, 18); panel.setPadding(pad, dp(c, 12), pad, dp(c, 8));
-                TextView valueLabel = new TextView(c);
-                valueLabel.setTextColor(Color.WHITE); valueLabel.setTextSize(14);
-                valueLabel.setText(isVol ? "Volume" : "Brightness");
-                panel.addView(valueLabel, new LinearLayout.LayoutParams(-1, dp(c, 30)));
-                SeekBar bar = new SeekBar(c); bar.setMax(100); bar.setProgress(Math.round(value * 100));
-                panel.addView(bar, new LinearLayout.LayoutParams(-1, dp(c, 48)));
-                bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                    @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
-                        if (!fromUser) return;
-                        value = progress / 100f; invalidate(); push(true);
-                    }
-                    @Override public void onStartTrackingTouch(SeekBar seek) { }
-                    @Override public void onStopTrackingTouch(SeekBar seek) { push(true); }
-                });
-                new Dlg(c).setTitle(isVol ? "Expanded volume" : "Expanded brightness")
-                        .setView(panel).setPositiveButton("Done", null).show();
+                final float d = c.getResources().getDisplayMetrics().density;
+                final FrameLayout pg = new FrameLayout(c);
+                pg.setBackgroundColor(0x59000000);
+                pg.setClickable(true);
+                pg.setOnClickListener(v -> host.closePage());
+                LinearLayout col = new LinearLayout(c);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setGravity(Gravity.CENTER_HORIZONTAL);
+                TextView title = new TextView(c);
+                title.setText(isVol ? "Volume" : "Brightness");
+                title.setTextColor(Color.WHITE); title.setTextSize(24); title.setTypeface(Fonts.semi(c));
+                col.addView(title, new LinearLayout.LayoutParams(-2, -2));
+                final Slider big = new Slider(c, isVol);
+                big.inPage = true;
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Math.round(170 * d), Math.round(380 * d));
+                bp.topMargin = Math.round(22 * d);
+                col.addView(big, bp);
+                final TextView pct = new TextView(c);
+                pct.setTextColor(0xCCFFFFFF); pct.setTextSize(18); pct.setTypeface(Fonts.medium(c));
+                pct.setText(Math.round(big.value * 100) + "%");
+                big.onValue = new Runnable() { @Override public void run() { pct.setText(Math.round(big.value * 100) + "%"); } };
+                LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
+                pp.topMargin = Math.round(16 * d);
+                col.addView(pct, pp);
+                pg.addView(col, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+                host.showPage(pg);
+                host.pageClosed = new Runnable() { @Override public void run() { pull(); invalidate(); } };
             } catch (Throwable t) { Hook.log("expanded slider: " + t); }
         }
 
@@ -1491,6 +1716,43 @@ final class Overlay {
             } catch (Throwable t) { Hook.log("slider write: " + t); }
         }
 
+        boolean dragging, longFired, inPage;
+        float downRawX, downRawY;
+        Runnable onValue;
+        final Runnable longRun = new Runnable() {
+            @Override public void run() {
+                if (dragging || inPage) return;
+                longFired = true;
+                try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) { }
+                animate().cancel();
+                animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(160L).start();
+                showExpandedControl();
+            }
+        };
+
+        void updateFromTouch(MotionEvent e, int h) {
+            float f = 1f - (e.getRawY() - refTop) / h;           // unclamped finger position
+            value = Math.max(0f, Math.min(1f, f));
+            float over = f < 0f ? f : (f > 1f ? f - 1f : 0f);    // how far past the end
+            if (anim > 0 && over != 0f) {
+                animate().cancel();
+                float cap = dp(getContext(), anim == 2 ? 40 : 26);
+                float mag = (1f - 1f / (Math.abs(over) * h * 0.6f / cap + 1f)) * cap; // iOS-style rubber band
+                setTranslationY(over < 0f ? mag : -mag);
+                float st = Math.min(anim == 2 ? 0.16f : 0.09f, Math.abs(over) * (anim == 2 ? 0.9f : 0.5f));
+                setScaleY(1.04f + st);
+                setScaleX(1.04f - st * 0.5f);
+            } else if (anim > 0) {
+                setTranslationY(0f); setScaleX(1.04f); setScaleY(1.04f);
+            }
+            boolean atEdge = value <= 0f || value >= 1f;
+            if (atEdge && !edgeHit) { edgeHit = true; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); }
+            else if (!atEdge) edgeHit = false;
+            postInvalidateOnAnimation();
+            push(false);
+            if (onValue != null) onValue.run();
+        }
+
         @Override public boolean onTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
             int h = Math.max(1, getHeight());
@@ -1498,33 +1760,34 @@ final class Overlay {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 anim = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
                 refTop = e.getRawY() - e.getY();
-                edgeHit = false;
+                downRawX = e.getRawX(); downRawY = e.getRawY();
+                dragging = false; longFired = false; edgeHit = false;
                 animate().cancel();
                 if (anim > 0) animate().scaleX(1.04f).scaleY(1.04f).translationY(0f).setDuration(140L)
                         .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                if (!inPage) postDelayed(longRun, 550L);
+                return true;
             }
-            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
-                float f = 1f - (e.getRawY() - refTop) / h;           // unclamped finger position
-                value = Math.max(0f, Math.min(1f, f));
-                float over = f < 0f ? f : (f > 1f ? f - 1f : 0f);    // how far past the end
-                if (anim > 0 && over != 0f) {
-                    animate().cancel();
-                    float cap = dp(getContext(), anim == 2 ? 40 : 26);
-                    float mag = (1f - 1f / (Math.abs(over) * h * 0.6f / cap + 1f)) * cap; // iOS-style rubber band
-                    setTranslationY(over < 0f ? mag : -mag);
-                    float st = Math.min(anim == 2 ? 0.16f : 0.09f, Math.abs(over) * (anim == 2 ? 0.9f : 0.5f));
-                    setScaleY(1.04f + st);
-                    setScaleX(1.04f - st * 0.5f);
-                } else if (anim > 0 && !isAnimatingBack()) {
-                    setTranslationY(0f); setScaleX(1.04f); setScaleY(1.04f);
+            if (longFired) {
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                    setTranslationY(0f); setScaleX(1f); setScaleY(1f);
                 }
-                boolean atEdge = value <= 0f || value >= 1f;
-                if (atEdge && !edgeHit) { edgeHit = true; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); }
-                else if (!atEdge) edgeHit = false;
-                postInvalidateOnAnimation();
-                push(false);
-            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                return true;
+            }
+            if (a == MotionEvent.ACTION_MOVE) {
+                if (!dragging && Math.abs(e.getRawY() - downRawY) + Math.abs(e.getRawX() - downRawX) > dp(getContext(), 8)) {
+                    dragging = true;
+                    removeCallbacks(longRun);
+                }
+                if (dragging) updateFromTouch(e, h);
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                removeCallbacks(longRun);
+                if (a == MotionEvent.ACTION_UP && !dragging) updateFromTouch(e, h);   // a plain tap sets the level
                 push(true);
+                if (onValue != null) onValue.run();
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 if (anim > 0) {
                     animate().cancel();
@@ -1795,8 +2058,8 @@ final class Overlay {
                 int cardW = Math.round(hostW * 0.89f);
                 int pad = Math.round(20 * d);
                 final int sr = Math.round(34 * d);
-                final FrameLayout shell = new FrameLayout(c);
-                shell.setBackgroundColor(0xFF2A2A2D);
+                final CardShell shell = new CardShell(c);
+                shell.setBackgroundColor(0xFF3C3C40);
                 shell.setClickable(true);
                 shell.setClipToOutline(true);
                 shell.setOutlineProvider(new ViewOutlineProvider() {
@@ -1808,12 +2071,13 @@ final class Overlay {
                 try { if (android.os.Build.VERSION.SDK_INT >= 31) expandedBg.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(60f, 60f, android.graphics.Shader.TileMode.CLAMP)); } catch (Throwable ignore) { }
                 shell.addView(expandedBg, new FrameLayout.LayoutParams(-1, -1));
                 View scrim = new View(c);
-                scrim.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x4D000000, 0x99000000}));
+                scrim.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x26000000, 0x66000000}));
                 shell.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
                 LinearLayout card = new LinearLayout(c);
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setPadding(pad, Math.round(18 * d), pad, Math.round(14 * d));
                 shell.addView(card, new FrameLayout.LayoutParams(-1, -2));
+                shell.content = card;
                 View rim = new View(c);
                 rim.setBackground(new GlassBg(0x00000000, sr));
                 shell.addView(rim, new FrameLayout.LayoutParams(-1, -1));
@@ -1952,6 +2216,40 @@ final class Overlay {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
+    /** FrameLayout whose height follows its content child; the backdrop layers are stretched to match. */
+    static final class CardShell extends FrameLayout {
+        View content;
+        CardShell(Context c) { super(c); }
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            int w = MeasureSpec.getSize(wSpec);
+            content.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            int h = content.getMeasuredHeight();
+            setMeasuredDimension(w, h);
+            for (int i = 0; i < getChildCount(); i++) {
+                View ch = getChildAt(i);
+                if (ch == content) continue;
+                ch.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+            }
+        }
+    }
+
+    /** The curved resize grip drawn at a tile's bottom-right corner in edit mode. */
+    static final class Handle extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF r = new RectF();
+        Handle(Context c) {
+            super(c);
+            p.setStyle(Paint.Style.STROKE); p.setColor(Color.WHITE); p.setStrokeCap(Paint.Cap.ROUND);
+            setClickable(true);
+        }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth();
+            p.setStrokeWidth(w * 0.15f);
+            r.set(-w * 0.7f, -w * 0.7f, w * 0.88f, w * 0.88f);
+            c.drawArc(r, 8f, 74f, false, p);
+        }
+    }
+
     /** Damped-spring easing (underdamped when zeta < 1) for iOS-style bounce. */
     static final class Spring implements android.animation.TimeInterpolator {
         final double zeta, omega, wd;
@@ -2010,7 +2308,7 @@ final class Overlay {
     /** Translucent fill + iOS-style gradient rim. radius -1 = circle/capsule by shortest side, -2 = capsule. */
     static final class GlassBg extends Drawable {
         int fill;
-        final int radius;
+        int radius;
         final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF rf = new RectF();
         int glowColor = 0xFFFFFFFF;
@@ -2037,6 +2335,7 @@ final class Overlay {
         }
 
         void setFill(int c) { if (c != fill) { fill = c; invalidateSelf(); } }
+        void setRadius(int r) { if (r != radius) { radius = r; invalidateSelf(); } }
 
         @Override protected void onBoundsChange(Rect b) {
             rim.setStrokeWidth(Math.max(1f, b.width() * 0.008f + 0.8f));
