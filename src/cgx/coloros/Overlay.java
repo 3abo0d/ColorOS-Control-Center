@@ -528,6 +528,10 @@ final class Overlay {
                 ((SheetView) p).animateOut(new Runnable() { @Override public void run() { removeView(p); } });
                 return;
             }
+            if (p instanceof HoldMenu) {
+                ((HoldMenu) p).animateOut(new Runnable() { @Override public void run() { removeView(p); } });
+                return;
+            }
             if (animLevel() > 0) {
                 p.animate().alpha(0f).scaleX(0.95f).scaleY(0.95f).setDuration(170L)
                         .withEndAction(new Runnable() { @Override public void run() { removeView(p); } }).start();
@@ -548,6 +552,7 @@ final class Overlay {
             addView(v, new FrameLayout.LayoutParams(-1, -1));
             blurBehind(v, true);
             if (v instanceof SheetView) { ((SheetView) v).animateIn(); return; }
+            if (v instanceof HoldMenu) { ((HoldMenu) v).animateIn(); return; }
             if (animLevel() > 0) {
                 v.setAlpha(0f); v.setScaleX(0.92f); v.setScaleY(0.92f);
                 android.animation.ObjectAnimator fade = android.animation.ObjectAnimator.ofFloat(v, "alpha", 0f, 1f);
@@ -845,16 +850,15 @@ final class Overlay {
                     blockGroup = g;
                     GlassView block = new GlassView(c, blockFill, Math.round(30 * d));
                     g.addView(block, new FrameLayout.LayoutParams(-1, -1));
-                    block.setOnLongClickListener(v -> { showConnectivityPage(); return true; });
-                    if (tapOpens) block.setOnClickListener(v -> showConnectivityPage());
+                    block.setOnLongClickListener(v -> { HoldMenu.openConn(this, block); return true; });
+                    block.setOnClickListener(v -> HoldMenu.openConn(this, block));
                     int qd = Math.round(Math.min(wTile / 2f, hTile / 2f) * 0.70f);
                     for (int i = 0; i < 4; i++) {
                         if (q[i] == null) continue;
                         int qx = (i % 2) * (wTile / 2) + (wTile / 2 - qd) / 2;
                         int qy = (i / 2) * (hTile / 2) + (hTile / 2 - qd) / 2;
                         TileBtn qb = addTile(g, q[i], qx, qy, qd, false, c);
-                        qb.onLong = new Runnable() { @Override public void run() { showConnectivityPage(); } };
-                        if (tapOpens) qb.onTap = new Runnable() { @Override public void run() { showConnectivityPage(); } };
+                        qb.onLong = new Runnable() { @Override public void run() { HoldMenu.openConn(CC.this, blockGroup); } };
                     }
                 } else if (kind == 2) {
                     try {
@@ -2038,11 +2042,14 @@ final class Overlay {
                             v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(130L)
                                     .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
                             bg.touchTo(1f);
+                        } else if (m == MotionEvent.ACTION_MOVE) { HoldMenu.tilt(v, ev, 9f);
                         } else if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) {
                             v.animate().scaleX(1f).scaleY(1f).setDuration(lvl == 2 ? 640L : 380L)
                                     .setInterpolator(new Spring(lvl == 2 ? 0.40f : 0.62f, 13.5f)).start();
                             bg.touchTo(0f);
+                            HoldMenu.springBack(v);
                         }
+                        if (m == MotionEvent.ACTION_DOWN) HoldMenu.tilt(v, ev, 9f);
                     } catch (Throwable ignore) { }
                     return false;
                 }
@@ -2058,7 +2065,8 @@ final class Overlay {
                 @Override public boolean onLongClick(View v) {
                     if (editMode) return true;
                     if (onLong != null) { onLong.run(); return true; }
-                    tileCall(cl, tile, "longClick"); return true;
+                    try { HoldMenu.performHaptic(v); } catch (Throwable ignore) { }
+                    HoldMenu.open(HoldMenu.hostOf(v), v, tile); return true;
                 }
             });
         }
@@ -2140,6 +2148,7 @@ final class Overlay {
                     title = label == null ? displayFallbackLabel(spec) : String.valueOf(label);
                 } catch (Throwable t) { title = displayFallbackLabel(spec); }
                 if ("moon".equals(nm)) title = "Focus";
+                title = HoldMenu.fix(title);
                 if (spec.contains("innerfake_device")) title = "Smart devices";
                 if (wideMode) {
                     String sub = "";
@@ -2908,8 +2917,11 @@ final class Overlay {
 
         void showExpandedPlayer() {
             CC host = findCC();
-            if (host == null || host.pager == null) { openPlayerApp(); return; }
-            host.pager.goTo(1, 0f);
+            if (host == null) { openPlayerApp(); return; }
+            try {
+                host.showPage(buildPlayerView(false, host));
+                host.pageClosed = new Runnable() { @Override public void run() { if (!pageOpen()) clearExpanded(); } };
+            } catch (Throwable t) { Hook.log("mini player: " + t); if (host.pager != null) host.pager.goTo(1, 0f); }
         }
     }
 
