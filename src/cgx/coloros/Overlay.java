@@ -233,6 +233,13 @@ final class Overlay {
             float nativeAlpha = Math.max(0f, Math.min(1f, candidate.getAlpha()));
             if (nativeAlpha > 0.95f) nativeWasOpaque = true;
             setAlpha(nativeWasOpaque ? nativeAlpha : 1f);
+            // v4.3.0: the backdrop bitmap lives inside this view, so cancel the shade's own movement to keep it fixed on screen
+            BackdropBlur bd = backdrop;
+            if (bd != null) {
+                if (bd.hasShot()) { bd.setTranslationX(-getTranslationX()); bd.setTranslationY(-getTranslationY()); }
+                if (prevNativeAlpha < 0.05f && nativeAlpha >= 0.05f) bd.refresh();
+            }
+            prevNativeAlpha = nativeAlpha;
             if (getVisibility() != View.VISIBLE) setVisibility(View.VISIBLE);
         }
 
@@ -501,6 +508,8 @@ final class Overlay {
         // ---- v4.2.0: frozen, blurred snapshot of everything behind a menu (one copy + one tiny blur, then static).
         // The reference module does the same thing: capture once, blur once, sample the image. No live blur per frame.
         ImageView snap;
+        BackdropBlur backdrop;
+        float prevNativeAlpha;
         int snapOx, snapOy;
         boolean capturing, replacing;
 
@@ -1582,7 +1591,7 @@ final class Overlay {
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.addView(Ui.header(c, "Preset"));
                 col.addView(Ui.segmented(c, "Effects preset (Smooth = highest FPS)", new String[]{"Smooth", "Balanced", "Max glass"}, pf.getInt("preset", 1), i -> {
-                    android.content.SharedPreferences.Editor ed = pf.edit().putInt("preset", i).putInt("real_blur", 1);
+                    android.content.SharedPreferences.Editor ed = pf.edit().putInt("preset", i).putInt("real_blur", 0);
                     if (i == 0) ed.putInt("blur_quality", 0).putInt("tile_blur", 0).putInt("refraction", 0).putInt("bg_blur", 40);
                     else if (i == 1) ed.putInt("blur_quality", 0).putInt("tile_blur", 0).putInt("refraction", 1).putInt("bg_blur", 50);
                     else ed.putInt("blur_quality", 1).putInt("tile_blur", 1).putInt("refraction", 1).putInt("bg_blur", 60);
@@ -1600,7 +1609,7 @@ final class Overlay {
                 col.addView(Ui.segmented(c, "Active tile style", new String[]{"Colored icon", "Solid tile"}, pf.getInt("active_style", 0), i -> { pf.edit().putInt("active_style", i).apply(); refreshAll(); }));
                 col.addView(Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Motion", new String[]{"Off", "Subtle", "Bouncy"}, pf.getInt("anim_level", 2), i -> pf.edit().putInt("anim_level", i).apply()));
-                col.addView(Ui.segmented(c, "Real blur", new String[]{"Off", "On"}, pf.getInt("real_blur", 1), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                col.addView(Ui.segmented(c, "Live blur (slow; snapshot blur is used when Off)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
@@ -2037,7 +2046,12 @@ final class Overlay {
                 if (keepSheet == null) dropPage();
                 final Context c = getContext();
                 Glow.level = layoutPrefs().getInt("glow_level", 2);
-                Glow.realBlur = layoutPrefs().getInt("real_blur", 1) == 1;
+                if (layoutPrefs().getInt("mig_snap", 0) == 0) {
+                    // v4.3.0: live blur is the cause of the lag; switch everyone to the snapshot backdrop once
+                    layoutPrefs().edit().putInt("real_blur", 0).putInt("tile_blur", 0).putInt("blur_quality", 0).putInt("mig_snap", 1).apply();
+                    HoldMenu.load(layoutPrefs());
+                }
+                Glow.realBlur = layoutPrefs().getInt("real_blur", 0) == 1;
                 Glow.refraction = layoutPrefs().getInt("refraction", 1);
                 Glassify.blur = layoutPrefs().getInt("tile_blur", 1) != 0;
                 HoldMenu.load(layoutPrefs());
@@ -2173,7 +2187,8 @@ final class Overlay {
                 pager = pg2;
                 applyBg();
                 pg2.locked = false;
-                addView(new BackdropBlur(c, layoutPrefs().getInt("bg_blur", 60)), new FrameLayout.LayoutParams(-1, -1));
+                backdrop = new BackdropBlur(c, layoutPrefs().getInt("bg_blur", 60));
+                addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
                 addView(pg2, new FrameLayout.LayoutParams(-1, -1));
 
                 final RailView rail = new RailView(c, pg2, new String[]{"heart", "music", "antenna", "house"});

@@ -1,0 +1,18 @@
+ColorOS Control Center v4.3.0 - live blur replaced by a captured backdrop
+
+Live blur (BackgroundBlurDrawable) is now OFF by default and, on first launch of this version, switched off for everyone
+(real_blur, tile_blur and Quality mode are reset once). It stays available as Settings > "Live blur".
+
+Replacement (same idea as the reference module dev.flexy.controlcenter):
+1. When the shade starts to open, the display is captured ONCE at 1/8 size through
+   IWindowManager.captureDisplay(...) with setFrameScale and setExcludeLayers, excluding the status bar / shade / nav windows
+   (types 2000, 2040, 2041, 2017, 2014, 2019, 2024, 2020), so only what is behind the shade is captured.
+2. The capture is blurred ONCE on a worker thread (3-pass box blur, strength = Settings > Background blur %).
+3. The result is drawn as one plain bitmap behind the Control Center and cross-faded when a new capture arrives.
+   The shade's own pull movement is cancelled so the backdrop stays fixed on screen.
+4. If the capture is unavailable or comes back black / secure, the wallpaper drawable is blurred instead.
+5. The last capture is kept, so reopening shows a backdrop immediately.
+Captures are rate limited to one per 300 ms. Menus keep the v4.2.0 frozen snapshot of the tiles.
+
+If the log shows "shot: captureDisplay failed", the wallpaper fallback is in use; send me that line.
+Not compiled or device-tested in the workspace. GitHub Actions is the first compile check.
