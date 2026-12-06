@@ -473,6 +473,9 @@ final class Overlay {
         View page;
         Runnable pageClosed;
         final List<TileBtn> extra = new ArrayList<>();
+        final List<ConnCard> connCards = new ArrayList<>();
+        View blockGroup;
+        FrameLayout gridRef;
         List<Object> connTiles = new ArrayList<>();
         List<Object> lowerSnapshot = new ArrayList<>();
         final List<android.animation.Animator> wobbles = new ArrayList<>();
@@ -557,39 +560,14 @@ final class Overlay {
 
         void showConnectivityPage() {
             try {
-                if (page != null || connTiles.isEmpty() || editing) return;
-                final Context c = getContext();
-                final float d = c.getResources().getDisplayMetrics().density;
-                FrameLayout pg = new FrameLayout(c);
-                pg.setBackgroundColor(0xB30B0B10);
-                pg.setClickable(true);
-                pg.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { closePage(); } });
-                int n = Math.min(6, connTiles.size());
-                int dia = Math.round(86 * d), gap = Math.round(22 * d), labelH = Math.round(24 * d);
-                int cols = 3, rows = (n + cols - 1) / cols;
-                int bw = cols * dia + (cols - 1) * gap, bh = rows * (dia + labelH) + (rows - 1) * gap;
-                int padC = Math.round(26 * d);
-                FrameLayout box = new FrameLayout(c);
-                box.addView(new GlassView(c, 0x26FFFFFF, Math.round(38 * d)), new FrameLayout.LayoutParams(bw + 2 * padC, bh + 2 * padC));
-                for (int i = 0; i < n; i++) {
-                    int x = padC + (i % cols) * (dia + gap), y = padC + (i / cols) * (dia + labelH + gap);
-                    TileBtn b = new TileBtn(c, cl, connTiles.get(i), dia);
-                    box.addView(b, lp(x, y, dia, dia));
-                    TextView tv = new TextView(c);
-                    tv.setTextColor(0xE6FFFFFF); tv.setTextSize(12); tv.setTypeface(Fonts.medium(c));
-                    tv.setGravity(Gravity.CENTER_HORIZONTAL); tv.setSingleLine(true); tv.setEllipsize(TextUtils.TruncateAt.END);
-                    b.labelView = tv;
-                    box.addView(tv, lp(x - Math.round(6 * d), y + dia + Math.round(4 * d), dia + Math.round(12 * d), labelH));
-                    extra.add(b);
-                }
-                TextView title = new TextView(c);
-                title.setText("Connectivity"); title.setTextColor(Color.WHITE); title.setTextSize(20); title.setTypeface(Fonts.semi(c));
-                FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-                tp.topMargin = Math.round(150 * d);
-                pg.addView(title, tp);
-                pg.addView(box, new FrameLayout.LayoutParams(bw + 2 * padC, bh + 2 * padC, Gravity.CENTER));
-                showPage(pg);
-                refreshAll();
+                if (pager == null || editing || pager.curPage() == 2) return;
+                if (pager.curPage() == 0 && blockGroup != null && blockGroup.getWidth() > 0) {
+                    int[] a = new int[2], b = new int[2];
+                    blockGroup.getLocationInWindow(a);
+                    pager.getLocationInWindow(b);
+                    float cx = a[0] - b[0] + blockGroup.getWidth() / 2f, cy = a[1] - b[1] + blockGroup.getHeight() / 2f;
+                    pager.expandTo(2, cx, cy, Math.max(0.2f, blockGroup.getWidth() / (float) Math.max(1, pager.getWidth())));
+                } else pager.goTo(2, 0f);
             } catch (Throwable t) { Hook.log("connectivity page: " + t); }
         }
 
@@ -842,6 +820,7 @@ final class Overlay {
                 for (int i = 0; i < 4; i++) { P.keys.add(wk[i]); P.kinds.add(i + 1); P.tiles.add(null); }
             }
             for (Object t : poolPage) { P.keys.add(specOf(t)); P.kinds.add(0); P.tiles.add(t); }
+            for (String pkg : appPkgs()) if (pageOf("app:" + pkg) == (P == pd[1] ? 1 : 0)) { P.keys.add("app:" + pkg); P.kinds.add(5); P.tiles.add(null); }
             final boolean[][] occ = new boolean[40][4];
             P.cells = layoutCells(P, occ);
             final boolean tapOpens = layoutPrefs().getInt("block_tap", 0) == 0;
@@ -850,10 +829,11 @@ final class Overlay {
                 int[] cc = P.cells.get(idx);
                 int tx = M + cc[0] * step, ty = baseY + cc[1] * rowH;
                 int wTile = cc[2] * cell + (cc[2] - 1) * G;
-                int hTile = (cc[3] - 1) * rowH + cell;
+                int hTile = cc[3] == 1 ? cell : cc[3] * rowH - G;
                 P.pos.add(new int[]{tx, ty, wTile, hTile, cc[0], cc[1], cc[2], cc[3]});
                 usedRows = Math.max(usedRows, cc[1] + cc[3]);
                 int kind = P.kinds.get(idx);
+                if (kind == 5) { buildAppTile(P, grid, idx, tx, ty, cell, c); continue; }
                 if (kind == 0) {
                     TileBtn b0 = addTileSized(grid, P.tiles.get(idx), tx, ty, cell, wTile, hTile, true, c);
                     if (editing) setupEdit(P, grid, b0, idx);
@@ -862,6 +842,7 @@ final class Overlay {
                 Group g = new Group(c);
                 grid.addView(g, lp(tx, ty, wTile, hTile));
                 if (kind == 1) {
+                    blockGroup = g;
                     GlassView block = new GlassView(c, blockFill, Math.round(30 * d));
                     g.addView(block, new FrameLayout.LayoutParams(-1, -1));
                     block.setOnLongClickListener(v -> { showConnectivityPage(); return true; });
@@ -954,14 +935,14 @@ final class Overlay {
                         return true;
                     }
                     float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
-                    int w2 = Math.max(1, Math.min(4 - pp[4], Math.round((wT + dx + gGap) / (float) gStep)));
-                    int h2 = Math.max(1, Math.min(3, 1 + Math.round((hT + dy - gCell) / (float) gRowH)));
+                    int w2 = Math.max(1, Math.min(4 - pp[4], pp[6] + Math.round(dx / (float) gStep)));
+                    int h2 = Math.max(1, Math.min(3, pp[7] + Math.round(dy / (float) gRowH)));
                     android.view.ViewGroup.LayoutParams lp0 = b.getLayoutParams();
                     if (a == MotionEvent.ACTION_MOVE) {
                         if (w2 != nw || h2 != nh) {
                             nw = w2; nh = h2;
                             lp0.width = nw * gCell + (nw - 1) * gGap;
-                            lp0.height = (nh - 1) * gRowH + gCell;
+                            lp0.height = nh == 1 ? gCell : nh * gRowH - gGap;
                             b.setLayoutParams(lp0);
                             hd.setTranslationX(lp0.width - wT);
                             hd.setTranslationY(lp0.height - hT);
@@ -1045,6 +1026,8 @@ final class Overlay {
                         } else if (a == MotionEvent.ACTION_UP && kind == 1) {
                             int slot = (e.getX() > pp[2] / 2f ? 1 : 0) + (e.getY() > pp[3] / 2f ? 2 : 0);
                             showBlockSlotPicker(slot);
+                        } else if (a == MotionEvent.ACTION_UP && kind == 5 && e.getX() < dp(c, 32) && e.getY() < dp(c, 32)) {
+                            removeAppTile(P.keys.get(index).substring(4));
                         }
                         if (!moved) v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(260L)
                                 .setInterpolator(new Spring(0.55f, 12f)).start();
@@ -1058,6 +1041,148 @@ final class Overlay {
             View f = new View(getContext());
             f.setBackground(new GlassBg(0x0AFFFFFF, -1));
             grid.addView(f, lp(x, y, gCell, gCell));
+        }
+
+        // ------------------------------------------------------------ connectivity page, app tiles, open animation
+        static Object findTile(List<Object> all, java.util.Set<Object> used, String... keys) {
+            for (String k : keys) for (Object t : all) if (!used.contains(t) && specOf(t).toLowerCase(Locale.ROOT).contains(k)) { used.add(t); return t; }
+            return null;
+        }
+
+        void addConn(FrameLayout f, Object tile, int x, int y, int w, int h, boolean wide, Context c) {
+            ConnCard cc = new ConnCard(c, cl, tile, wide, w, h);
+            f.addView(cc, lp(x, y, w, h));
+            connCards.add(cc);
+        }
+
+        View buildConnPage(Context c, List<Object> allTiles, int M, int layoutW, int top, int headH, float d) {
+            connCards.clear();
+            ScrollView sv = new ScrollView(c);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            FrameLayout f = new FrameLayout(c);
+            f.setClipChildren(false);
+            int W = layoutW - 2 * M, gap = dp(c, 12), pillH = dp(c, 70), sq = (W - gap) / 2;
+            java.util.Set<Object> used = new java.util.HashSet<>();
+            Object airplane = findTile(allTiles, used, "airplane", "flight");
+            Object[] cards = {findTile(allTiles, used, "wifi", "wlan", "internet"), findTile(allTiles, used, "quickshare", "quick_share", "share"),
+                    findTile(allTiles, used, "cell", "mobile", "data"), findTile(allTiles, used, "bt", "bluetooth")};
+            Object[] pills = {findTile(allTiles, used, "hotspot", "tether"), findTile(allTiles, used, "vpn"), findTile(allTiles, used, "nfc")};
+            int y = top + headH + dp(c, 4);
+            if (airplane != null) { addConn(f, airplane, M, y, W, pillH, true, c); y += pillH + gap; }
+            int n = 0;
+            for (Object o : cards) {
+                if (o == null) continue;
+                int col = n % 2;
+                addConn(f, o, M + col * (sq + gap), y, sq, sq, false, c);
+                n++;
+                if (col == 1) y += sq + gap;
+            }
+            if (n % 2 == 1) y += sq + gap;
+            for (Object o : pills) if (o != null) { addConn(f, o, M, y, W, pillH, true, c); y += pillH + gap; }
+            sv.addView(f, new FrameLayout.LayoutParams(layoutW, y + dp(c, 120), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+            return sv;
+        }
+
+        List<String> appPkgs() {
+            List<String> out = new ArrayList<>();
+            for (String e : layoutPrefs().getString("app_tiles_v1", "").split("\\|")) if (!e.isEmpty()) out.add(e);
+            return out;
+        }
+
+        void saveApps(List<String> l) { layoutPrefs().edit().putString("app_tiles_v1", String.join("|", l)).apply(); }
+
+        void addAppTile(String pkg, int page) {
+            List<String> l = appPkgs();
+            if (!l.contains(pkg)) l.add(pkg);
+            saveApps(l);
+            setPageOf("app:" + pkg, page);
+            if (getWidth() > 0) build(getWidth());
+        }
+
+        void removeAppTile(String pkg) {
+            List<String> l = appPkgs();
+            l.remove(pkg);
+            saveApps(l);
+            removePos("app:" + pkg);
+            setPageOf("app:" + pkg, 0);
+            if (getWidth() > 0) build(getWidth());
+        }
+
+        void launchApp(String pkg) {
+            try {
+                Intent i = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
+                if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); getContext().startActivity(i); }
+            } catch (Throwable t) { Hook.log("launch " + pkg + ": " + t); }
+        }
+
+        List<String[]> launchableApps() {
+            List<String[]> out = new ArrayList<>();
+            try {
+                android.content.pm.PackageManager pm = getContext().getPackageManager();
+                java.util.Set<String> have = new java.util.HashSet<>(appPkgs());
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+                    String pkg = ri.activityInfo.packageName;
+                    if (have.contains(pkg) || !seen.add(pkg)) continue;
+                    out.add(new String[]{pkg, String.valueOf(ri.loadLabel(pm))});
+                }
+                java.util.Collections.sort(out, (x, y) -> x[1].compareToIgnoreCase(y[1]));
+            } catch (Throwable t) { Hook.log("apps: " + t); }
+            return out;
+        }
+
+        void buildAppTile(PageData P, FrameLayout grid, int idx, int tx, int ty, int cell, Context c) {
+            final String pkg = P.keys.get(idx).substring(4);
+            final Group g = new Group(c);
+            g.setClipChildren(false);
+            grid.addView(g, lp(tx, ty, cell, cell + dp(c, 22)));
+            FrameLayout disc = new FrameLayout(c);
+            disc.setBackground(new GlassBg(0x16FFFFFF, -1));
+            ImageView iv = new ImageView(c);
+            String label = pkg;
+            try {
+                android.content.pm.PackageManager pm = c.getPackageManager();
+                iv.setImageDrawable(pm.getApplicationIcon(pkg));
+                label = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+            } catch (Throwable ignore) { }
+            int ip = Math.round(cell * 0.2f);
+            disc.addView(iv, new FrameLayout.LayoutParams(cell - 2 * ip, cell - 2 * ip, Gravity.CENTER));
+            g.addView(disc, new FrameLayout.LayoutParams(cell, cell));
+            TextView tv = new TextView(c);
+            tv.setText(label); tv.setTextColor(0xBFFFFFFF); tv.setTextSize(11); tv.setTypeface(Fonts.medium(c));
+            tv.setGravity(Gravity.CENTER_HORIZONTAL); tv.setSingleLine(true); tv.setEllipsize(TextUtils.TruncateAt.END);
+            FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(cell + dp(c, 8), dp(c, 20));
+            tl.topMargin = cell + dp(c, 3); tl.leftMargin = -dp(c, 4);
+            g.addView(tv, tl);
+            g.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!editing) launchApp(pkg); } });
+            if (editing) {
+                TextView badge = new TextView(c);
+                badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
+                badge.setTypeface(Fonts.semi(c)); badge.setGravity(Gravity.CENTER);
+                badge.setBackground(new GlassBg(0xFF48484A, -1));
+                g.addView(badge, new FrameLayout.LayoutParams(dp(c, 24), dp(c, 24)));
+                setupWidgetEdit(P, g, idx);
+            }
+        }
+
+        /** Controls fly in from the pull corner, row after row, and settle with a spring. */
+        void playOpen() {
+            try {
+                if (editing || gridRef == null || layoutPrefs().getInt("open_anim", 1) == 0) return;
+                float d = getContext().getResources().getDisplayMetrics().density;
+                for (int i = 0; i < gridRef.getChildCount(); i++) {
+                    View v = gridRef.getChildAt(i);
+                    long delay = 20L + Math.max(0, (v.getTop() - gBaseY) / Math.max(1, gRowH)) * 34L;
+                    v.animate().cancel();
+                    v.setAlpha(0f); v.setScaleX(0.8f); v.setScaleY(0.8f); v.setTranslationX(26 * d); v.setTranslationY(-46 * d);
+                    android.animation.ObjectAnimator f = android.animation.ObjectAnimator.ofFloat(v, "alpha", 0f, 1f);
+                    f.setDuration(200L); f.setStartDelay(delay); f.start();
+                    v.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f).setStartDelay(delay).setDuration(620L)
+                            .setInterpolator(new Spring(0.58f, 13f)).start();
+                }
+            } catch (Throwable ignore) { }
         }
 
         // ------------------------------------------------------------ sheets (settings, add tiles, block slot)
@@ -1115,7 +1240,7 @@ final class Overlay {
                 final Context c = getContext();
                 final List<Object> tiles = lastTiles;
                 final java.util.Set<String> vis = visibleSpecs(tiles);
-                final int addPage = pager != null && pager.curPage() == 2 ? 1 : 0;
+                final int addPage = pager != null && pager.curPage() == 3 ? 1 : 0;
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
                 boolean any = false;
@@ -1142,6 +1267,14 @@ final class Overlay {
                             main.postDelayed(rebuildRun, 900L);
                             main.postDelayed(rebuildRun, 2200L);
                         }
+                    }));
+                }
+                List<String[]> apps = launchableApps();
+                if (!apps.isEmpty()) col.addView(Ui.header(c, "Apps (shortcut tiles)"));
+                for (final String[] a : apps) {
+                    any = true;
+                    col.addView(previewRow("custom(" + a[0] + "/app)", a[1], "Opens the app", "Add", new Runnable() {
+                        @Override public void run() { addAppTile(a[0], addPage); }
                     }));
                 }
                 if (!any) {
@@ -1199,6 +1332,12 @@ final class Overlay {
                 col.addView(Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
+                col.addView(Ui.segmented(c, "Edge refraction", new String[]{"Off", "Subtle", "Strong"}, pf.getInt("refraction", 1), i -> { pf.edit().putInt("refraction", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                col.addView(Ui.segmented(c, "Corners", new String[]{"Round", "Squircle"}, pf.getInt("corner_style", 1), i -> { pf.edit().putInt("corner_style", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                col.addView(Ui.segmented(c, "iOS open animation", new String[]{"Off", "On"}, pf.getInt("open_anim", 1), i -> pf.edit().putInt("open_anim", i).apply()));
+                col.addView(Ui.segmented(c, "Status bar strip", new String[]{"Off", "On"}, pf.getInt("status_strip", 1), i -> { pf.edit().putInt("status_strip", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                col.addView(Ui.segmented(c, "Font (Custom = Download/cc-font.ttf)", new String[]{"Inter", "System", "Custom"}, pf.getInt("font_mode", 0), i -> { pf.edit().putInt("font_mode", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                col.addView(Ui.seek(c, "Background blur (%)", 0, 100, pf.getInt("bg_blur", 60), i -> { pf.edit().putInt("bg_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.header(c, "Layout"));
                 col.addView(Ui.seek(c, "Tile size (dp)", 56, 80, pf.getInt("tile_unit_dp", REF_TILE_UNIT_DP), i -> { pf.edit().putInt("tile_unit_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.seek(c, "Spacing (dp)", 8, 24, pf.getInt("tile_gap_dp", REF_TILE_GAP_DP), i -> { pf.edit().putInt("tile_gap_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
@@ -1457,6 +1596,9 @@ final class Overlay {
         }
 
         void refreshExtras() {
+            for (ConnCard cc : new ArrayList<>(connCards)) {
+                try { Object st = XposedHelpers.callMethod(cc.tile, "getState"); if (st != null) cc.apply(st); } catch (Throwable ignore) { }
+            }
             for (TileBtn b : new ArrayList<>(extra)) {
                 try {
                     Object st = XposedHelpers.callMethod(b.tile, "getState");
@@ -1526,6 +1668,7 @@ final class Overlay {
                     if (bright != null) bright.pull();
                     if (vol != null) vol.pull();
                     if (media != null) media.start();
+                    playOpen();
                 } else {
                     closePage();
                     curPageIdx = 0;
@@ -1596,6 +1739,9 @@ final class Overlay {
                 final Context c = getContext();
                 Glow.level = layoutPrefs().getInt("glow_level", 2);
                 Glow.realBlur = layoutPrefs().getInt("real_blur", 1) == 1;
+                Glow.refraction = layoutPrefs().getInt("refraction", 1);
+                Glow.squircle = layoutPrefs().getInt("corner_style", 1) == 1;
+                Fonts.mode = layoutPrefs().getInt("font_mode", 0);
                 float d = c.getResources().getDisplayMetrics().density;
                 int M = dp(c, 14);
                 int requestedSizeDp = Math.max(56, Math.min(80,
@@ -1621,9 +1767,13 @@ final class Overlay {
                 sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
                 FrameLayout grid = new FrameLayout(c);
                 grid.setClipChildren(false);
+                gridRef = grid;
+                setClipChildren(false);
 
                 // header: date + settings button
-                int top = Math.round(26 * d), headH = Math.round(48 * d);
+                int stripH = Math.round(28 * d);
+                final boolean strip = layoutPrefs().getInt("status_strip", 1) == 1;
+                int top = Math.round(26 * d) + (strip ? stripH : 0), headH = Math.round(48 * d);
                 TextView date = new TextView(c);
                 date.setText(new SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(new Date()));
                 date.setTextColor(Color.WHITE);
@@ -1648,8 +1798,7 @@ final class Overlay {
 
                 int y0 = top + headH + Math.round(8 * d);
                 int step = cell + G;
-                int labelH = Math.round(20 * d);
-                int rowH = cell + G + labelH;
+                int rowH = cell + Math.round(24 * d);
                 int baseY = y0;
                 gM = M; gBaseY = baseY; gStep = step; gRowH = rowH; gCell = cell; gGap = G;
                 int blockFill = new int[]{0x12FFFFFF, 0x20FFFFFF, 0x3CFFFFFF}[Math.max(0, Math.min(2, layoutPrefs().getInt("block_glass", 1)))];
@@ -1688,7 +1837,7 @@ final class Overlay {
 
                 View musicPage = null;
                 if (media != null) {
-                    try { musicPage = media.buildPlayerView(true, this); } catch (Throwable mt) { Hook.log("music page: " + mt); }
+                    try { musicPage = media.buildMusicPage(this); } catch (Throwable mt) { Hook.log("music page: " + mt); }
                 }
                 if (musicPage == null) {
                     TextView np = new TextView(c);
@@ -1714,46 +1863,32 @@ final class Overlay {
                 }
                 msv.addView(mg, new FrameLayout.LayoutParams(layoutW, baseY + rows2 * rowH + Math.round(140 * d), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
+                View connPage = buildConnPage(c, allTiles, M, layoutW, top, headH, d);
                 final Pager pg2 = new Pager(c);
                 pg2.addPage(sv);
                 pg2.addPage(musicPage);
+                pg2.addPage(connPage);
                 pg2.addPage(msv);
                 pager = pg2;
                 pg2.locked = false;
+                addView(new BackdropBlur(c, layoutPrefs().getInt("bg_blur", 60)), new FrameLayout.LayoutParams(-1, -1));
                 addView(pg2, new FrameLayout.LayoutParams(-1, -1));
 
-                final LinearLayout rail = new LinearLayout(c);
-                rail.setOrientation(LinearLayout.VERTICAL);
-                rail.setTag("rail");
-                final String[] ricons = {"heart", "music", "house"};
-                final List<FrameLayout> rb = new ArrayList<>();
-                final List<Icons.V> ri = new ArrayList<>();
-                for (int i = 0; i < 3; i++) {
-                    final int pi = i;
-                    FrameLayout fb = new FrameLayout(c);
-                    fb.setBackground(new GlassBg(0x26FFFFFF, -1));
-                    Icons.V iv = new Icons.V(c, ricons[i], Color.WHITE);
-                    fb.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-                    fb.setOnClickListener(v -> pg2.goTo(pi, 0f));
-                    LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(dp(c, 30), dp(c, 30));
-                    rl.bottomMargin = dp(c, 8);
-                    rail.addView(fb, rl);
-                    rb.add(fb); ri.add(iv);
-                }
+                final RailView rail = new RailView(c, pg2, new String[]{"heart", "music", "antenna", "house"});
                 pg2.onPage = new Runnable() {
                     @Override public void run() {
-                        int cur = pg2.curPage();
-                        for (int i = 0; i < 3; i++) {
-                            ((GlassBg) rb.get(i).getBackground()).setFill(i == cur ? 0xF2FFFFFF : 0x26FFFFFF);
-                            ri.get(i).setColor(i == cur ? 0xFF1C1C1E : Color.WHITE);
-                        }
-                        if (Math.abs(pg2.pos - Math.round(pg2.pos)) < 0.02f) curPageIdx = cur;
+                        rail.sync();
+                        if (Math.abs(pg2.pos - Math.round(pg2.pos)) < 0.02f) curPageIdx = pg2.curPage();
                     }
                 };
-                FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
-                rlp.rightMargin = dp(c, 4);
-                rail.setVisibility(View.VISIBLE);
+                FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(c, 44), rail.heightPx(), Gravity.END | Gravity.CENTER_VERTICAL);
+                rlp.rightMargin = dp(c, 2);
                 addView(rail, rlp);
+                if (strip) {
+                    FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(layoutW - 2 * M, stripH, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                    sp.topMargin = Math.round(20 * d);
+                    addView(new StatusStrip(c), sp);
+                }
                 pg2.jumpTo(curPageIdx);
                 Pager.boost(this);
                 if (keepSheet != null) {
@@ -1803,6 +1938,7 @@ final class Overlay {
                     int lx = x + Math.round(dia * 0.98f);
                     tv.setTextSize(14); tv.setTextColor(Color.WHITE); tv.setTypeface(Fonts.semi(c));
                     tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+                    tv.setSingleLine(false); tv.setMaxLines(2);
                     grid.addView(tv, lp(lx, y, Math.max(dp(c, 20), wTile - (lx - x) - dp(c, 12)), dia));
                 } else if (tall) {
                     int tpad = Math.round(dia * 0.23f);
@@ -1877,6 +2013,7 @@ final class Overlay {
         boolean editMode;
         Runnable onLong;
         Runnable onTap;
+        boolean wideMode;
 
         TileBtn(Context c, final ClassLoader cl, final Object tile, int dia) {
             super(c);
@@ -1928,6 +2065,7 @@ final class Overlay {
 
 
         void setTall(int dia) {
+            wideMode = true;
             int pad = Math.round(dia * 0.23f);
             FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) icon.getLayoutParams();
             ip.gravity = Gravity.TOP | Gravity.START;
@@ -1937,6 +2075,7 @@ final class Overlay {
         }
 
         void setWide(int dia) {
+            wideMode = true;
             int pad = Math.round(dia * 0.23f);
             FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) icon.getLayoutParams();
             ip.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
@@ -1966,11 +2105,13 @@ final class Overlay {
             int typeColor = nm == null ? 0xFF0A84FF : Icons.colorFor(nm);
             if (chosenAccent != 0) typeColor = chosenAccent;
             int style = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("active_style", 0);
+            final boolean rot = "rotate".equals(nm), silent = "silent".equals(nm);
             final int iconColor;
-            if (style == 1) { bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
-            else { bg.setFill(0x16FFFFFF); iconColor = active ? typeColor : 0xF2FFFFFF; }
+            if ((rot && !active) || silent) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked / silent = white tile, red icon
+            else if (style == 1) { bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
+            else { bg.setFill(0x16FFFFFF); iconColor = (active && !rot) ? typeColor : 0xF2FFFFFF; }
             bg.setGlow(0xFFFFFFFF, active ? 0.45f : 0.3f);
-            Drawable dr = SpecIcon.supports(key) ? new SpecIcon(key, iconColor) : null;
+            Drawable dr = (rot && active) ? null : (SpecIcon.supports(key) ? new SpecIcon(key, iconColor) : null);
             try {
                 if (dr == null) {
                 Object ic = XposedHelpers.getObjectField(st, "icon");
@@ -1989,14 +2130,29 @@ final class Overlay {
             } catch (Throwable t) {
                 Hook.log("tile icon fallback " + spec + ": " + t.getClass().getSimpleName());
             }
-            if (dr == null) dr = new SpecIcon(key, iconColor);
+            if (dr == null) dr = rot ? SpecIcon.named("rotate-on", iconColor) : (spec.contains("innerfake_device") ? SpecIcon.named("house", iconColor) : new SpecIcon(key, iconColor));
             icon.setImageDrawable(dr);
             if (dr instanceof SpecIcon) icon.clearColorFilter(); else icon.setColorFilter(iconColor, PorterDuff.Mode.SRC_IN);
             if (labelView != null) {
+                String title;
                 try {
                     Object label = XposedHelpers.getObjectField(st, "label");
-                    labelView.setText(label == null ? displayFallbackLabel(spec) : String.valueOf(label));
-                } catch (Throwable t) { labelView.setText(displayFallbackLabel(spec)); }
+                    title = label == null ? displayFallbackLabel(spec) : String.valueOf(label);
+                } catch (Throwable t) { title = displayFallbackLabel(spec); }
+                if ("moon".equals(nm)) title = "Focus";
+                if (spec.contains("innerfake_device")) title = "Smart devices";
+                if (wideMode) {
+                    String sub = "";
+                    try { Object sl = XposedHelpers.getObjectField(st, "secondaryLabel"); if (sl != null) sub = String.valueOf(sl); } catch (Throwable ignore) { }
+                    if (sub.isEmpty() && state != 0 && !spec.contains("innerfake")) sub = state == 2 ? "On" : "Off";
+                    if (sub.isEmpty()) labelView.setText(title);
+                    else {
+                        android.text.SpannableString ss = new android.text.SpannableString(title + "\n" + sub);
+                        ss.setSpan(new android.text.style.RelativeSizeSpan(0.82f), title.length() + 1, ss.length(), 0);
+                        ss.setSpan(new android.text.style.ForegroundColorSpan(0x99FFFFFF), title.length() + 1, ss.length(), 0);
+                        labelView.setText(ss);
+                    }
+                } else labelView.setText(title);
             }
         }
 
@@ -2412,6 +2568,166 @@ final class Overlay {
             s.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         }
 
+        View buildMusicPage(final CC host) {
+            try {
+                refresh();
+                final Context c = getContext();
+                final float d = c.getResources().getDisplayMetrics().density;
+                int hostW = host.getWidth() > 0 ? host.getWidth() : Math.round(360 * d);
+                final FrameLayout pg = new FrameLayout(c);
+                int cardW = hostW - Math.round(52 * d), pad = Math.round(18 * d);
+                final int sr = Math.round(40 * d);
+                LinearLayout col = new LinearLayout(c);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setGravity(Gravity.CENTER_HORIZONTAL);
+                final CardShell shell = new CardShell(c);
+                shell.setBackground(new GlassBg(0x30FFFFFF, sr));
+                shell.setClipToOutline(true);
+                shell.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), sr); }
+                });
+                expandedBg = new ImageView(c);
+                expandedBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                expandedBg.setScaleX(1.6f); expandedBg.setScaleY(1.6f);
+                try { if (android.os.Build.VERSION.SDK_INT >= 31) expandedBg.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(70f, 70f, android.graphics.Shader.TileMode.CLAMP)); } catch (Throwable ignore) { }
+                shell.addView(expandedBg, new FrameLayout.LayoutParams(-1, -1));
+                View scrim = new View(c);
+                scrim.setBackgroundColor(0x33000000);
+                shell.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+                LinearLayout card = new LinearLayout(c);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(pad, pad, pad, pad);
+                shell.addView(card, new FrameLayout.LayoutParams(-1, -2));
+                shell.content = card;
+
+                int artSize = cardW - 2 * pad;
+                FrameLayout artBox = new FrameLayout(c);
+                artBox.setBackground(new GlassBg(0x26FFFFFF, Math.round(24 * d)));
+                artBox.setClipToOutline(true);
+                artBox.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 24 * d); }
+                });
+                int ns = Math.round(artSize * 0.4f);
+                artBox.addView(new Icons.V(c, "music", 0x80FFFFFF), new FrameLayout.LayoutParams(ns, ns, Gravity.CENTER));
+                expandedArt = new ImageView(c);
+                expandedArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                artBox.addView(expandedArt, new FrameLayout.LayoutParams(-1, -1));
+                card.addView(artBox, new LinearLayout.LayoutParams(artSize, artSize));
+
+                LinearLayout titleRow = new LinearLayout(c);
+                titleRow.setGravity(Gravity.CENTER_VERTICAL);
+                expandedTitle = new TextView(c);
+                expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(21); expandedTitle.setTypeface(Fonts.semi(c));
+                expandedTitle.setSingleLine(true); expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
+                titleRow.addView(expandedTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+                Icons.V more = new Icons.V(c, "more", 0xCCFFFFFF);
+                more.setOnClickListener(v -> openPlayerApp());
+                titleRow.addView(more, new LinearLayout.LayoutParams(Math.round(34 * d), Math.round(34 * d)));
+                LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(-1, Math.round(38 * d));
+                trp.topMargin = Math.round(14 * d);
+                card.addView(titleRow, trp);
+                expandedSub = new TextView(c);
+                expandedSub.setTextColor(0xB3FFFFFF); expandedSub.setTextSize(15); expandedSub.setTypeface(Fonts.regular(c));
+                expandedSub.setSingleLine(true); expandedSub.setEllipsize(TextUtils.TruncateAt.END);
+                card.addView(expandedSub, new LinearLayout.LayoutParams(-1, Math.round(22 * d)));
+
+                expandedSeek = new SeekBar(c);
+                tintSeek(expandedSeek);
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Math.round(34 * d));
+                sp.topMargin = Math.round(8 * d);
+                card.addView(expandedSeek, sp);
+                LinearLayout times = new LinearLayout(c);
+                expandedTime = new TextView(c);
+                expandedTime.setTextColor(0xA6FFFFFF); expandedTime.setTextSize(12); expandedTime.setTypeface(Fonts.medium(c)); expandedTime.setText("00:00");
+                expandedTimeEnd = new TextView(c);
+                expandedTimeEnd.setTextColor(0xA6FFFFFF); expandedTimeEnd.setTextSize(12); expandedTimeEnd.setTypeface(Fonts.medium(c));
+                expandedTimeEnd.setText("00:00"); expandedTimeEnd.setGravity(Gravity.END);
+                times.addView(expandedTime, new LinearLayout.LayoutParams(0, -2, 1f));
+                times.addView(expandedTimeEnd, new LinearLayout.LayoutParams(0, -2, 1f));
+                card.addView(times, new LinearLayout.LayoutParams(-1, -2));
+                expandedSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) { if (fromUser) userSeeking = true; }
+                    @Override public void onStartTrackingTouch(SeekBar seek) { userSeeking = true; }
+                    @Override public void onStopTrackingTouch(SeekBar seek) {
+                        try {
+                            MediaMetadata md = mc == null ? null : mc.getMetadata();
+                            long duration = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
+                            if (mc != null && duration > 0) mc.getTransportControls().seekTo(duration * seek.getProgress() / 1000L);
+                        } catch (Throwable t) { Hook.log("media seek: " + t); }
+                        userSeeking = false;
+                        update();
+                    }
+                });
+
+                LinearLayout controls = new LinearLayout(c);
+                controls.setGravity(Gravity.CENTER);
+                Glyph pv = new Glyph(c, Glyph.PREV, 0xEBFFFFFF);
+                expandedPlay = new Glyph(c, Glyph.PLAY, Color.WHITE);
+                Glyph nx = new Glyph(c, Glyph.NEXT, 0xEBFFFFFF);
+                int ch = Math.round(66 * d);
+                controls.addView(pv, new LinearLayout.LayoutParams(0, ch, 1f));
+                controls.addView(expandedPlay, new LinearLayout.LayoutParams(0, ch, 1f));
+                controls.addView(nx, new LinearLayout.LayoutParams(0, ch, 1f));
+                pv.setOnClickListener(v -> transport("previous"));
+                nx.setOnClickListener(v -> transport("next"));
+                expandedPlay.setOnClickListener(v -> transport("toggle"));
+                card.addView(controls, new LinearLayout.LayoutParams(-1, ch));
+
+                LinearLayout volRow = new LinearLayout(c);
+                volRow.setGravity(Gravity.CENTER_VERTICAL);
+                final AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+                SeekBar vol = new SeekBar(c);
+                tintSeek(vol);
+                vol.setMax(100);
+                final int maxV = am == null ? 1 : Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                if (am != null) vol.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxV);
+                vol.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
+                        if (fromUser && am != null) { try { am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(progress * maxV / 100f), 0); } catch (Throwable ignore) { } }
+                    }
+                    @Override public void onStartTrackingTouch(SeekBar seek) { }
+                    @Override public void onStopTrackingTouch(SeekBar seek) { }
+                });
+                volRow.addView(new Icons.V(c, "volume-1", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
+                volRow.addView(vol, new LinearLayout.LayoutParams(0, Math.round(38 * d), 1f));
+                volRow.addView(new Icons.V(c, "volume-2", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
+                card.addView(volRow, new LinearLayout.LayoutParams(-1, Math.round(40 * d)));
+
+                card.addView(speakerPill(c, d, "This Phone", false), pillLp(d, 10, 42));
+                View rim = new View(c);
+                rim.setBackground(new GlassBg(0x00000000, sr));
+                shell.addView(rim, new FrameLayout.LayoutParams(-1, -1));
+                col.addView(shell, new LinearLayout.LayoutParams(cardW, -2));
+                col.addView(speakerPill(c, d, "Control Other Speakers & TVs", true), pillLp(d, 16, 46));
+                pg.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+                expandedPage = pg;
+                update();
+                return pg;
+            } catch (Throwable t) { Hook.log("music page: " + t); return null; }
+        }
+
+        LinearLayout.LayoutParams pillLp(float d, int topDp, int hDp) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Math.round(hDp * d));
+            lp.topMargin = Math.round(topDp * d);
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            return lp;
+        }
+
+        View speakerPill(Context c, float d, String text, boolean standalone) {
+            LinearLayout pill = new LinearLayout(c);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setPadding(Math.round(16 * d), 0, Math.round(20 * d), 0);
+            pill.setBackground(new GlassBg(standalone ? 0x30FFFFFF : 0x26FFFFFF, -1));
+            pill.addView(new Icons.V(c, "airplay", Color.WHITE), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
+            TextView t = new TextView(c);
+            t.setText(text); t.setTextColor(Color.WHITE); t.setTextSize(15); t.setTypeface(Fonts.medium(c));
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+            tl.leftMargin = Math.round(10 * d);
+            pill.addView(t, tl);
+            pill.setOnClickListener(v -> openOutputSwitcher());
+            return pill;
+        }
+
         void openOutputSwitcher() {
             try {
                 Intent i = new Intent("com.android.settings.panel.action.MEDIA_OUTPUT").setPackage("com.android.settings")
@@ -2599,8 +2915,9 @@ final class Overlay {
 
     /** Tile icon: filled Material Symbol drawn in a given color. */
     static final class SpecIcon extends Drawable {
-        final String name;
+        String name;
         final int color;
+        static SpecIcon named(String n, int color) { SpecIcon s = new SpecIcon("", color); s.name = n; return s; }
         SpecIcon(String key, int color) { String n = Icons.nameFor(key); name = n == null ? "layout-grid" : n; this.color = color; }
         static boolean supports(String key) { return Icons.nameFor(key) != null; }
         @Override public void draw(Canvas canvas) {
@@ -2678,49 +2995,101 @@ final class Overlay {
     }
 
     /** "Contour glow": a thin white edge light (soft inner halo + crisp hairline), never tinted. */
+    static final class Squircle {
+        static void path(Path p, RectF r, float rad) {
+            p.reset();
+            float e = Math.min(rad * 1.28f, Math.min(r.width(), r.height()) / 2f), k = e * 0.72f;
+            float l = r.left, t = r.top, rt = r.right, b = r.bottom;
+            p.moveTo(l + e, t);
+            p.lineTo(rt - e, t);
+            p.cubicTo(rt - e + k, t, rt, t + e - k, rt, t + e);
+            p.lineTo(rt, b - e);
+            p.cubicTo(rt, b - e + k, rt - e + k, b, rt - e, b);
+            p.lineTo(l + e, b);
+            p.cubicTo(l + e - k, b, l, b - e + k, l, b - e);
+            p.lineTo(l, t + e);
+            p.cubicTo(l, t + e - k, l + e - k, t, l + e, t);
+            p.close();
+        }
+    }
+
     static final class Glow {
-        static int level = 2; // 0 off, 1 soft, 2 bright
-        static boolean realBlur = true;
-        static boolean cheap;
+        static int level = 2, refraction = 1;
+        static boolean realBlur = true, cheap, squircle = true;
         static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
-        static final Path CLIP = new Path();
+        static final Path CLIP = new Path(), SH = new Path();
         static final RectF IN = new RectF();
         static final java.util.HashMap<Integer, android.graphics.BlurMaskFilter> BLUR = new java.util.HashMap<>();
 
+        static boolean squ(RectF r, float rad) { return squircle && rad > 0f && rad < Math.min(r.width(), r.height()) / 2f * 0.92f; }
+
+        static void shape(Canvas c, RectF r, float rad, Paint p) {
+            if (squ(r, rad)) { Squircle.path(SH, r, rad); c.drawPath(SH, p); }
+            else c.drawRoundRect(r, rad, rad, p);
+        }
+
+        static int argb(float a, int rgb) { return (Math.round(255 * a) << 24) | (rgb & 0xFFFFFF); }
+
         static void draw(Canvas c, RectF r, float rad, int ignoredColor, float strength) {
-            if (level <= 0 || strength <= 0f) return;
+            if (level <= 0 && refraction <= 0) return;
             try {
                 float w = Math.min(r.width(), r.height());
-                float k = Math.min(1f, strength * (level == 2 ? 1f : 0.6f));
-                float sw = Math.max(2f, w * 0.03f);
-                int blurPx = Math.max(2, Math.round(sw * 1.2f));
-                android.graphics.BlurMaskFilter bf = BLUR.get(blurPx);
-                if (bf == null) { bf = new android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL); BLUR.put(blurPx, bf); }
                 c.save();
                 CLIP.reset();
-                CLIP.addRoundRect(r, rad, rad, Path.Direction.CW);
+                if (squ(r, rad)) Squircle.path(CLIP, r, rad); else CLIP.addRoundRect(r, rad, rad, Path.Direction.CW);
                 c.clipPath(CLIP);
+                P.setShader(null);
                 P.setStyle(Paint.Style.STROKE);
-                P.setStrokeWidth(sw);
-                P.setMaskFilter(bf);
-                P.setColor(0x00FFFFFF | (Math.round(255 * 0.20f * k) << 24));
-                IN.set(r.left + sw * 0.2f, r.top + sw * 0.2f, r.right - sw * 0.2f, r.bottom - sw * 0.2f);
-                if (!cheap) c.drawRoundRect(IN, rad, rad, P);
-                P.setMaskFilter(null);
-                P.setStrokeWidth(Math.max(1f, w * 0.010f));
-                P.setColor(0x00FFFFFF | (Math.round(255 * 0.55f * k) << 24));
-                float hh = P.getStrokeWidth() / 2f;
-                IN.set(r.left + hh, r.top + hh, r.right - hh, r.bottom - hh);
-                c.drawRoundRect(IN, rad, rad, P);
+                if (level > 0 && strength > 0f) {
+                    float k = Math.min(1f, strength * (level == 2 ? 1f : 0.6f));
+                    float sw = Math.max(2f, w * 0.03f);
+                    int blurPx = Math.max(2, Math.round(sw * 1.2f));
+                    android.graphics.BlurMaskFilter bf = BLUR.get(blurPx);
+                    if (bf == null) { bf = new android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL); BLUR.put(blurPx, bf); }
+                    P.setStrokeWidth(sw);
+                    P.setMaskFilter(bf);
+                    P.setColor(argb(0.20f * k, 0xFFFFFF));
+                    IN.set(r.left + sw * 0.2f, r.top + sw * 0.2f, r.right - sw * 0.2f, r.bottom - sw * 0.2f);
+                    if (!cheap) shape(c, IN, rad, P);
+                    P.setMaskFilter(null);
+                    P.setStrokeWidth(Math.max(1f, w * 0.010f));
+                    P.setColor(argb(0.55f * k, 0xFFFFFF));
+                    float hh = P.getStrokeWidth() / 2f;
+                    IN.set(r.left + hh, r.top + hh, r.right - hh, r.bottom - hh);
+                    shape(c, IN, rad, P);
+                }
+                if (refraction > 0 && !cheap) bevel(c, r, rad, w);
+                P.setShader(null);
                 c.restore();
             } catch (Throwable ignore) { }
+        }
+
+        /** Glass edge: bright bevel plus a thin cyan/magenta fringe, the way a lens splits light at its rim. */
+        static void bevel(Canvas c, RectF r, float rad, float w) {
+            float k = refraction == 2 ? 1f : 0.55f;
+            float sw = Math.max(2f, w * 0.045f), h = sw / 2f;
+            P.setMaskFilter(null);
+            P.setStrokeWidth(sw);
+            IN.set(r.left + h, r.top + h, r.right - h, r.bottom - h);
+            P.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom,
+                    new int[]{argb(0.80f * k, 0xFFFFFF), argb(0f, 0xFFFFFF), argb(0f, 0xFFFFFF), argb(0.50f * k, 0xFFFFFF)},
+                    new float[]{0f, 0.32f, 0.68f, 1f}, Shader.TileMode.CLAMP));
+            shape(c, IN, rad, P);
+            float f = Math.max(1f, w * 0.012f), o = sw + f / 2f;
+            IN.set(r.left + o, r.top + o, r.right - o, r.bottom - o);
+            P.setStrokeWidth(f);
+            P.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom,
+                    new int[]{argb(0.45f * k, 0x40E0FF), argb(0f, 0x40E0FF), argb(0f, 0xFF60E0), argb(0.40f * k, 0xFF60E0)},
+                    new float[]{0f, 0.30f, 0.70f, 1f}, Shader.TileMode.CLAMP));
+            shape(c, IN, rad, P);
+            P.setShader(null);
         }
     }
 
     /** Plain rounded glass panel. */
     static final class GlassView extends View {
         final int fillC, radC;
-        boolean blurTried;
+        boolean blurTried = true;
         GlassView(Context c, int fill, int radius) { super(c); fillC = fill; radC = radius; setBackground(new GlassBg(fill, radius)); }
 
         @Override protected void onAttachedToWindow() {
@@ -2778,10 +3147,10 @@ final class Overlay {
                 float rad = radius < 0 ? half : Math.min(radius, half);
                 f.setColor(fill);
                 rf.set(b);
-                c.drawRoundRect(rf, rad, rad, f);
+                Glow.shape(c, rf, rad, f);
                 float h = rim.getStrokeWidth() / 2f;
                 rf.set(b.left + h, b.top + h, b.right - h, b.bottom - h);
-                c.drawRoundRect(rf, rad, rad, rim);
+                Glow.shape(c, rf, rad, rim);
                 rf.set(b);
                 Glow.draw(c, rf, rad, glowColor, glowStrength + touch * 0.6f);
             } catch (Throwable t) { /* skip */ }

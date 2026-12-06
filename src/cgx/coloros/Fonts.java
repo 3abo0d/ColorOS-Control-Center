@@ -21,7 +21,28 @@ final class Fonts {
     static Typeface medium(Context c) { return get(c, 1); }
     static Typeface semi(Context c) { return get(c, 2); }
 
+    static int mode; // 0 Inter, 1 system font, 2 custom file in Download
+    private static Typeface customTf;
+    private static boolean customTried;
+
+    private static Typeface weighted(Typeface base, int i) { return Typeface.create(base, i == 0 ? 400 : (i == 1 ? 500 : 600), false); }
+
+    private static Typeface special(int i) {
+        if (mode == 1) return weighted(Typeface.DEFAULT, i);
+        if (mode == 2) {
+            if (!customTried) {
+                customTried = true;
+                try { customTf = Typeface.createFromFile("/sdcard/Download/cc-font.ttf"); }
+                catch (Throwable t) { customTf = null; Hook.log("custom font: " + t); }
+            }
+            if (customTf != null) return weighted(customTf, i);
+        }
+        return null;
+    }
+
     private static synchronized Typeface get(Context c, int i) {
+        Typeface sp = special(i);
+        if (sp != null) return sp;
         if (cache[i] != null) return cache[i];
         if (!failed) {
             try {
