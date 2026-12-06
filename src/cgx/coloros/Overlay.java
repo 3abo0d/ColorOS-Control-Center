@@ -920,17 +920,6 @@ final class Overlay {
             grid.addView(badge, lp(x - dp(c, 4), y - dp(c, 4), dp(c, 24), dp(c, 24)));
 
             final int curPage = P == pd[1] ? 1 : 0;
-            Icons.V mv = new Icons.V(c, curPage == 0 ? "chevron-down" : "chevron-up", Color.WHITE);
-            mv.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(mv, -1f);
-            mv.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    savePos(freezeLayout(P));
-                    removePos(spec);
-                    setPageOf(spec, 1 - curPage);
-                    if (getWidth() > 0) build(getWidth());
-                }
-            });
-            grid.addView(mv, lp(x + wT - dp(c, 20), y - dp(c, 4), dp(c, 24), dp(c, 24)));
 
             final Handle hd = new Handle(c);
             grid.addView(hd, lp(x + wT - dp(c, 24), y + hT - dp(c, 24), dp(c, 34), dp(c, 34)));
@@ -1066,31 +1055,114 @@ final class Overlay {
             connCards.add(cc);
         }
 
-        View buildConnPage(Context c, List<Object> allTiles, int M, int layoutW, int top, int headH, float d) {
+        static final String[][] CONN_DEF = {
+                {"airplane", "2", "airplane", "flight"}, {"wifi", "1", "wifi", "wlan", "internet"}, {"quickshare", "1", "quickshare", "quick_share", "share"},
+                {"data", "1", "cell", "mobile", "data"}, {"bt", "1", "bt", "bluetooth"}, {"hotspot", "2", "hotspot", "tether"},
+                {"vpn", "2", "vpn"}, {"nfc", "2", "nfc"}};
+
+        void saveConn(List<String> order, java.util.Map<String, Boolean> wide, java.util.Set<String> hidden) {
+            StringBuilder sb = new StringBuilder();
+            for (String id : order) { if (sb.length() > 0) sb.append('|'); sb.append(id).append(':').append(Boolean.TRUE.equals(wide.get(id)) ? 2 : 1); }
+            layoutPrefs().edit().putString("conn_order_v1", sb.toString()).putString("conn_hidden_v1", String.join("|", hidden)).apply();
+            if (getWidth() > 0) build(getWidth());
+        }
+
+        View buildConnPage(final Context c, List<Object> allTiles, int M, int layoutW, int top, int headH, float d) {
             connCards.clear();
             ScrollView sv = new ScrollView(c);
             sv.setVerticalScrollBarEnabled(false);
             sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            FrameLayout f = new FrameLayout(c);
+            final FrameLayout f = new FrameLayout(c);
             f.setClipChildren(false);
             int W = layoutW - 2 * M, gap = dp(c, 12), pillH = dp(c, 70), sq = (W - gap) / 2;
             java.util.Set<Object> used = new java.util.HashSet<>();
-            Object airplane = findTile(allTiles, used, "airplane", "flight");
-            Object[] cards = {findTile(allTiles, used, "wifi", "wlan", "internet"), findTile(allTiles, used, "quickshare", "quick_share", "share"),
-                    findTile(allTiles, used, "cell", "mobile", "data"), findTile(allTiles, used, "bt", "bluetooth")};
-            Object[] pills = {findTile(allTiles, used, "hotspot", "tether"), findTile(allTiles, used, "vpn"), findTile(allTiles, used, "nfc")};
-            int y = top + headH + dp(c, 4);
-            if (airplane != null) { addConn(f, airplane, M, y, W, pillH, true, c); y += pillH + gap; }
-            int n = 0;
-            for (Object o : cards) {
-                if (o == null) continue;
-                int col = n % 2;
-                addConn(f, o, M + col * (sq + gap), y, sq, sq, false, c);
-                n++;
-                if (col == 1) y += sq + gap;
+            final java.util.Map<String, Object> tl = new java.util.LinkedHashMap<>();
+            for (String[] def : CONN_DEF) {
+                Object t = findTile(allTiles, used, java.util.Arrays.copyOfRange(def, 2, def.length));
+                if (t != null) tl.put(def[0], t);
             }
-            if (n % 2 == 1) y += sq + gap;
-            for (Object o : pills) if (o != null) { addConn(f, o, M, y, W, pillH, true, c); y += pillH + gap; }
+            final java.util.Set<String> hidden = new java.util.LinkedHashSet<>();
+            for (String h0 : layoutPrefs().getString("conn_hidden_v1", "").split("\\|")) if (!h0.isEmpty()) hidden.add(h0);
+            final List<String> order = new ArrayList<>();
+            final java.util.Map<String, Boolean> wide = new java.util.HashMap<>();
+            for (String e : layoutPrefs().getString("conn_order_v1", "").split("\\|")) {
+                int i = e.indexOf(':');
+                if (i <= 0) continue;
+                String id = e.substring(0, i);
+                if (tl.containsKey(id) && !hidden.contains(id) && !order.contains(id)) { order.add(id); wide.put(id, e.endsWith(":2")); }
+            }
+            for (String[] def : CONN_DEF) if (tl.containsKey(def[0]) && !hidden.contains(def[0]) && !order.contains(def[0])) { order.add(def[0]); wide.put(def[0], def[1].equals("2")); }
+
+            final List<int[]> rects = new ArrayList<>();
+            int y = top + headH + dp(c, 4), col = 0;
+            for (String id : order) {
+                if (Boolean.TRUE.equals(wide.get(id))) {
+                    if (col == 1) { y += sq + gap; col = 0; }
+                    rects.add(new int[]{M, y, W, pillH}); y += pillH + gap;
+                } else {
+                    rects.add(new int[]{M + col * (sq + gap), y, sq, sq});
+                    if (col == 1) { y += sq + gap; col = 0; } else col = 1;
+                }
+            }
+            if (col == 1) y += sq + gap;
+            for (int i = 0; i < order.size(); i++) {
+                final String id = order.get(i);
+                final int[] r = rects.get(i);
+                final boolean wd = Boolean.TRUE.equals(wide.get(id));
+                final ConnCard cc = new ConnCard(c, cl, tl.get(id), wd, r[2], r[3]);
+                f.addView(cc, lp(r[0], r[1], r[2], r[3]));
+                connCards.add(cc);
+                if (!editing) continue;
+                final int idx = i;
+                wobble(cc);
+                cc.setOnClickListener(null); cc.setOnLongClickListener(null);
+                cc.setOnTouchListener(new View.OnTouchListener() {
+                    float sx, sy;
+                    @Override public boolean onTouch(View v, MotionEvent e) {
+                        int a = e.getActionMasked();
+                        if (a == MotionEvent.ACTION_DOWN) { sx = e.getRawX(); sy = e.getRawY(); v.bringToFront(); if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true); return true; }
+                        float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
+                        if (a == MotionEvent.ACTION_MOVE) { v.setTranslationX(dx); v.setTranslationY(dy); v.setScaleX(1.05f); v.setScaleY(1.05f); return true; }
+                        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                            float cx = r[0] + r[2] / 2f + dx, cy = r[1] + r[3] / 2f + dy;
+                            int target = -1;
+                            for (int k = 0; k < rects.size(); k++) { int[] q = rects.get(k); if (k != idx && cx >= q[0] && cx <= q[0] + q[2] && cy >= q[1] && cy <= q[1] + q[3]) { target = k; break; } }
+                            if (target >= 0) { order.remove(id); order.add(target, id); saveConn(order, wide, hidden); }
+                            else { v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(260L).setInterpolator(new Spring(0.5f, 12f)).start(); }
+                        }
+                        return true;
+                    }
+                });
+                TextView rm = new TextView(c);
+                rm.setText("\u2212"); rm.setTextColor(Color.WHITE); rm.setTextSize(16); rm.setTypeface(Fonts.semi(c)); rm.setGravity(Gravity.CENTER);
+                rm.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(rm, -1f);
+                rm.setOnClickListener(v -> { hidden.add(id); order.remove(id); saveConn(order, wide, hidden); });
+                f.addView(rm, lp(r[0] - dp(c, 4), r[1] - dp(c, 4), dp(c, 24), dp(c, 24)));
+                TextView rs = new TextView(c);
+                rs.setText(wd ? "\u21e5" : "\u2194"); rs.setTextColor(Color.WHITE); rs.setTextSize(13); rs.setTypeface(Fonts.semi(c)); rs.setGravity(Gravity.CENTER);
+                rs.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(rs, -1f);
+                rs.setOnClickListener(v -> { wide.put(id, !wd); saveConn(order, wide, hidden); });
+                f.addView(rs, lp(r[0] + r[2] - dp(c, 20), r[1] - dp(c, 4), dp(c, 24), dp(c, 24)));
+            }
+            if (editing && !hidden.isEmpty()) {
+                TextView add = new TextView(c);
+                add.setText("+  Add (" + hidden.size() + ")"); add.setTextColor(Color.WHITE); add.setTextSize(15); add.setTypeface(Fonts.semi(c)); add.setGravity(Gravity.CENTER);
+                add.setBackground(new GlassBg(0x26FFFFFF, -1)); Glassify.apply(add, -1f);
+                add.setOnClickListener(v -> {
+                    LinearLayout lc = new LinearLayout(c);
+                    lc.setOrientation(LinearLayout.VERTICAL);
+                    for (final String hid : new ArrayList<>(hidden)) {
+                        Object t = tl.get(hid);
+                        if (t == null) continue;
+                        lc.addView(previewRow(specOf(t), displayName(t), "Connectivity page", "Add", new Runnable() {
+                            @Override public void run() { hidden.remove(hid); if (!order.contains(hid)) order.add(hid); closePage(); saveConn(order, wide, hidden); }
+                        }));
+                    }
+                    showPage(new SheetView(c, this, "Add to connectivity", lc, 0.6f));
+                });
+                f.addView(add, lp(M, y, W, dp(c, 52)));
+                y += dp(c, 64);
+            }
             sv.addView(f, new FrameLayout.LayoutParams(layoutW, y + dp(c, 120), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
             return sv;
         }
@@ -1343,6 +1415,11 @@ final class Overlay {
                 col.addView(Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
+                col.addView(Ui.segmented(c, "Tilt strength", new String[]{"Off", "Soft", "Normal", "Strong"}, pf.getInt("tilt_lvl", 2), i -> { pf.edit().putInt("tilt_lvl", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.segmented(c, "Spring feel", new String[]{"Soft", "Normal", "Snappy"}, pf.getInt("spring_lvl", 1), i -> { pf.edit().putInt("spring_lvl", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.segmented(c, "Tile blur", new String[]{"Off", "On"}, pf.getInt("tile_blur", 1), i -> { pf.edit().putInt("tile_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                col.addView(Ui.segmented(c, "Corner style", new String[]{"Squircle", "Round"}, pf.getInt("corner_lvl", 0), i -> { pf.edit().putInt("corner_lvl", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Edge refraction", new String[]{"Off", "Subtle", "Strong"}, pf.getInt("refraction", 1), i -> { pf.edit().putInt("refraction", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Corners", new String[]{"Round", "Squircle"}, pf.getInt("corner_style", 1), i -> { pf.edit().putInt("corner_style", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "iOS open animation", new String[]{"Off", "On"}, pf.getInt("open_anim", 1), i -> pf.edit().putInt("open_anim", i).apply()));
@@ -1752,6 +1829,7 @@ final class Overlay {
                 Glow.realBlur = layoutPrefs().getInt("real_blur", 1) == 1;
                 Glow.refraction = layoutPrefs().getInt("refraction", 1);
                 Glassify.blur = layoutPrefs().getInt("tile_blur", 1) != 0;
+                HoldMenu.load(layoutPrefs());
                 Glow.squircle = layoutPrefs().getInt("corner_style", 1) == 1;
                 Fonts.mode = layoutPrefs().getInt("font_mode", 0);
                 float d = c.getResources().getDisplayMetrics().density;
@@ -2026,6 +2104,16 @@ final class Overlay {
         Runnable onLong;
         Runnable onTap;
         boolean wideMode;
+        boolean held;
+        float downX, downY;
+        final Runnable holdRun = new Runnable() { @Override public void run() { held = true; fireLong(); } };
+
+        void fireLong() {
+            if (editMode) return;
+            if (onLong != null) { onLong.run(); return; }
+            try { HoldMenu.performHaptic(this); } catch (Throwable ignore) { }
+            HoldMenu.open(HoldMenu.hostOf(this), this, tile);
+        }
 
         TileBtn(Context c, final ClassLoader cl, final Object tile, int dia) {
             super(c);
@@ -2043,6 +2131,10 @@ final class Overlay {
             setOnTouchListener(new View.OnTouchListener() {
                 @Override public boolean onTouch(View v, MotionEvent ev) {
                     try {
+                        int m0 = ev.getActionMasked();
+                        if (m0 == MotionEvent.ACTION_DOWN) { held = false; downX = ev.getRawX(); downY = ev.getRawY(); removeCallbacks(holdRun); if (!editMode) postDelayed(holdRun, HoldMenu.holdMs); }
+                        else if (m0 == MotionEvent.ACTION_MOVE) { if (Math.abs(ev.getRawX() - downX) > 24 || Math.abs(ev.getRawY() - downY) > 24) removeCallbacks(holdRun); }
+                        else if (m0 == MotionEvent.ACTION_UP || m0 == MotionEvent.ACTION_CANCEL) removeCallbacks(holdRun);
                         int lvl = v.getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
                         if (lvl == 0) return false;
                         int m = ev.getActionMasked();
@@ -2066,18 +2158,15 @@ final class Overlay {
             setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (editMode) return;
+                    if (held) { held = false; return; }
                     if (onTap != null) { onTap.run(); return; }
                     tileCall(cl, tile, "click");
                 }
             });
             setOnLongClickListener(new View.OnLongClickListener() {
-                @Override public boolean onLongClick(View v) {
-                    if (editMode) return true;
-                    if (onLong != null) { onLong.run(); return true; }
-                    try { HoldMenu.performHaptic(v); } catch (Throwable ignore) { }
-                    HoldMenu.open(HoldMenu.hostOf(v), v, tile); return true;
-                }
+                @Override public boolean onLongClick(View v) { fireLong(); return true; }
             });
+            setLongClickable(false); // our own timer below decides when a hold counts (Hold time setting)
         }
 
 

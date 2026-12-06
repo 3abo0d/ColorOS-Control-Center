@@ -39,6 +39,18 @@ final class HoldMenu extends FrameLayout {
     private int cardLeft, cardTop;
     private boolean conn;
 
+    static float tiltScale = 1f, springScale = 1f;
+    static int holdMs = 400;
+
+    static void load(android.content.SharedPreferences p) {
+        try {
+            tiltScale = new float[]{0f, 0.5f, 1f, 1.6f}[Math.max(0, Math.min(3, p.getInt("tilt_lvl", 2)))];
+            springScale = new float[]{0.7f, 1f, 1.45f}[Math.max(0, Math.min(2, p.getInt("spring_lvl", 1)))];
+            holdMs = new int[]{260, 400, 620}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
+            Overlay.Glow.squircle = p.getInt("corner_lvl", 0) == 0;
+        } catch (Throwable ignore) { }
+    }
+
     // ------------------------------------------------------------------ shared tilt helper
     private static final WeakHashMap<View, SpringDriver> BACK = new WeakHashMap<>();
 
@@ -46,6 +58,8 @@ final class HoldMenu extends FrameLayout {
     static void tilt(final View v, MotionEvent e, float maxDeg) {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { springBack(v); return; }
+        maxDeg *= tiltScale;
+        if (maxDeg <= 0f) return;
         float w = v.getWidth(), hh = v.getHeight();
         if (w <= 0 || hh <= 0) return;
         SpringDriver sd = BACK.get(v);
@@ -62,7 +76,7 @@ final class HoldMenu extends FrameLayout {
         if (ry == 0f && rx == 0f) return;
         SpringDriver sd = BACK.get(v);
         if (sd == null) { sd = new SpringDriver(); BACK.put(v, sd); }
-        sd.start(1f, 0f, 0f, 240f, 0.45f, new SpringDriver.Update() {
+        sd.start(1f, 0f, 0f, 240f * springScale, 0.45f, new SpringDriver.Update() {
             @Override public void on(float t) { v.setRotationY(ry * t); v.setRotationX(rx * t); }
         }, null);
     }
@@ -495,7 +509,7 @@ final class HoldMenu extends FrameLayout {
         card.setPivotX(ox - cardLeft);
         card.setPivotY(oy - cardTop);
         final float side = (ox - (cardLeft + card.getLayoutParams().width / 2f)) > 0 ? -1f : 1f;
-        spring.start(0f, 0f, 1f, 230f, 0.62f, new SpringDriver.Update() {
+        spring.start(0f, 0f, 1f, 230f * springScale, 0.62f, new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = 0.28f + 0.72f * v;
                 card.setScaleX(s); card.setScaleY(s);
