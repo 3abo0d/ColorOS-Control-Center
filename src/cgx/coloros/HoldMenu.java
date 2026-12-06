@@ -149,7 +149,7 @@ final class HoldMenu extends FrameLayout {
             @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), rad); }
         });
         card.setBackground(new Overlay.GlassBg(0xB81C1C1E, rad));
-        Glassify.apply(card, rad);
+        Glassify.apply(card, rad, false, true);
         card.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent e) { tilt(v, e, 3.5f); return false; }
         });
@@ -440,21 +440,15 @@ final class HoldMenu extends FrameLayout {
                 Overlay.CC.findTile(all, used, "bt", "bluetooth"), Overlay.CC.findTile(all, used, "airplane", "flight"),
                 Overlay.CC.findTile(all, used, "quickshare", "quick_share", "share"), Overlay.CC.findTile(all, used, "hotspot", "tether"),
                 Overlay.CC.findTile(all, used, "vpn"), Overlay.CC.findTile(all, used, "nfc")};
-        int W = Math.min(host.getWidth() - dp(32), dp(330)) - 2 * dp(14), gap = dp(10), cw = (W - gap) / 2, ch = dp(84);
-        LinearLayout row = null;
+        int W = Math.min(host.getWidth() - dp(32), dp(330)) - 2 * dp(14), gap = dp(9), ch = dp(64);
         int n = 0;
         for (Object o : t) {
             if (o == null) continue;
-            if (n % 2 == 0) {
-                row = new LinearLayout(c);
-                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, ch);
-                rp.topMargin = n == 0 ? 0 : gap;
-                col.addView(row, rp);
-            }
-            ConnCard cc = new ConnCard(c, host.cl, o, false, cw, ch);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cw, ch);
-            if (n % 2 == 1) lp.leftMargin = gap;
-            row.addView(cc, lp);
+            // Full-width horizontal cards give the icon, title and On/Off state separate space.
+            ConnCard cc = new ConnCard(c, host.cl, o, true, W, ch);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(W, ch);
+            if (n > 0) lp.topMargin = gap;
+            col.addView(cc, lp);
             host.connCards.add(cc);
             cards.add(cc);
             try { Object st = XposedHelpers.callMethod(o, "getState"); if (st != null) cc.apply(st); } catch (Throwable ignore) { }

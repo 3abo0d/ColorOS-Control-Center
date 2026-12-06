@@ -7,8 +7,8 @@ import android.graphics.drawable.LayerDrawable;
 import android.view.View;
 
 /**
- * Gives a view our own glass: real backdrop blur behind it plus an AGSL lens at its rim that bends and splits
- * what is drawn there. Every step is optional: if the ROM refuses it the view just keeps its flat glass.
+ * Adds independently selectable backdrop blur and AGSL edge refraction. They are deliberately not stacked
+ * on the same view because ColorOS can produce incorrect sampling when both effects share one render layer.
  */
 final class Glassify {
     static boolean blur = true;           // per-element backdrop blur
@@ -26,6 +26,7 @@ final class Glassify {
           + "  float2 q = abs(p) - (size * 0.5 - radius);\n"
           + "  float2 gq = max(q, 0.0);\n"
           + "  float sd = length(gq) + min(max(q.x, q.y), 0.0) - radius;\n"
+          + "  if (sd > 0.0) return content.eval(c);\n"
           + "  if (sd < -depth) return content.eval(c);\n"
           + "  float t = clamp(-sd / depth, 0.0, 1.0);\n"
           + "  float k = (1.0 - t) * (1.0 - t);\n"
@@ -41,7 +42,7 @@ final class Glassify {
           + "}\n";
 
     /** Call once after a view is built; it finishes itself on first layout. Radius is in px, or -1 for a full pill. */
-    static void apply(final View v, final float radiusPx, final boolean doBlur) {
+    static void apply(final View v, final float radiusPx, final boolean doBlur, final boolean doLens) {
         v.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             Drawable blurDrawable;
             RuntimeShader shader;
@@ -51,7 +52,8 @@ final class Glassify {
                 float rad = radiusPx < 0 ? Math.min(w, h) / 2f : Math.min(radiusPx, Math.min(w, h) / 2f);
                 try {
                     if (doBlur && blur && Overlay.Glow.realBlur && !Overlay.Glow.cheap && blurDrawable == null) {
-                        Drawable bd = RealBlur.create(view, 36, rad, 0x10000000);
+                        int blurRadius = Math.max(36, BackdropBlur.radiusPx);
+                        Drawable bd = RealBlur.create(view, blurRadius, rad, 0x10000000);
                         if (bd != null) {
                             blurDrawable = bd;
                             Drawable cur = view.getBackground();
@@ -61,14 +63,18 @@ final class Glassify {
                 } catch (Throwable ignore) { }
                 try {
                     int lvl = Overlay.Glow.refraction;
-                    if (android.os.Build.VERSION.SDK_INT >= 33 && lens && lvl > 0 && !Overlay.Glow.cheap) {
+                    float dens = view.getResources().getDisplayMetrics().density;
+                    float minDim = Math.min(w, h);
+                    // Tiny icons and mini-cluster controls are too small for a lens; skip them cleanly.
+                    if (doLens && android.os.Build.VERSION.SDK_INT >= 33 && lens && lvl > 0
+                            && !Overlay.Glow.cheap && minDim >= 64f * dens) {
                         if (shader == null) shader = new RuntimeShader(SRC);
-                        float dens = view.getResources().getDisplayMetrics().density;
                         shader.setFloatUniform("size", (float) w, (float) h);
                         shader.setFloatUniform("radius", rad);
-                        shader.setFloatUniform("depth", Math.min(Math.min(w, h) * 0.42f, 16f * dens));
-                        shader.setFloatUniform("amount", (lvl == 2 ? 9f : 5f) * dens);
-                        shader.setFloatUniform("fringe", lvl == 2 ? 0.16f : 0.08f);
+                        shader.setFloatUniform("depth", Math.min(minDim * 0.42f, 16f * dens));
+                        float wantedAmount = (lvl == 2 ? 6f : 3f) * dens;
+                        shader.setFloatUniform("amount", Math.min(wantedAmount, minDim * 0.06f));
+                        shader.setFloatUniform("fringe", lvl == 2 ? 0.05f : 0.025f);
                         view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"));
                     }
                 } catch (Throwable t2) { lens = false; Hook.log("lens shader unavailable: " + t2); }
@@ -76,5 +82,10 @@ final class Glassify {
         });
     }
 
-    static void apply(View v, float radiusPx) { apply(v, radiusPx, true); }
+    /** Full control over the two effects; never stack a backdrop drawable and shader on one view. */
+    static void apply(final View v, final float radiusPx, final boolean doBlur) {
+        apply(v, radiusPx, doBlur, !doBlur);
+    }
+
+    static void apply(View v, float radiusPx) { apply(v, radiusPx, true, false); }
 }

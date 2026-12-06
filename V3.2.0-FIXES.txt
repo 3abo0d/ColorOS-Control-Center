@@ -1,0 +1,16 @@
+ColorOS Control Center v3.2.0-glass-fixes
+
+Focused fixes based on the v3.1.0 screenshots and diagnosis:
+- Connectivity pop-up uses full-width horizontal cards sized for icon + title/state.
+- Tile lookup checks both the internal tile spec and visible Quick Settings labels; missing semantic slots no longer get filled by unrelated tiles.
+- Connectivity block mini-cluster is centered with consistent spacing.
+- Fourth mini slot falls back through VPN, NFC, then Location.
+- Per-element blur follows the configured full-panel blur radius (minimum 36 px).
+- Small tiles skip the AGSL lens; larger lens surfaces use a clipped, lower-fringe shader.
+- Blur and lens are independently applied to avoid stacking both effects on the same view.
+
+Base: v3.1.0-glass (versionCode 31)
+Target: v3.2.0-glass-fixes (versionCode 32)
+
+Layout note:
+The v3.1.0 saved grid positions are preserved. If the old empty cells remain after moving Focus and Quick Share into the block, use Settings > Reset layout once. This clears saved tile positions/order/sizes and connectivity-block slot assignments, so it also returns the layout to defaults.

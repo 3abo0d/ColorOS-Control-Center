@@ -868,11 +868,15 @@ final class Overlay {
                             qd = Math.round(halfMin * (i == 2 ? 0.84f : 0.70f));
                             int[] cx = {0, hw, 0}, cy = {0, 0, hh};
                             qx = cx[i] + (hw - qd) / 2; qy = cy[i] + (hh - qd) / 2;
-                        } else {       // 2x2 mini cluster in the bottom-right quarter
-                            qd = Math.round(halfMin * 0.38f);
+                        } else {       // centered 2x2 mini cluster in the bottom-right quarter
+                            qd = Math.round(halfMin * 0.42f);
+                            int clusterGap = Math.round(halfMin * 0.08f);
+                            int groupW = 2 * qd + clusterGap;
+                            int offsetX = Math.max(0, (hw - groupW) / 2);
+                            int offsetY = Math.max(0, (hh - groupW) / 2);
                             int k = i - 3;
-                            qx = hw + (k % 2) * (hw / 2) + (hw / 2 - qd) / 2;
-                            qy = hh + (k / 2) * (hh / 2) + (hh / 2 - qd) / 2;
+                            qx = hw + offsetX + (k % 2) * (qd + clusterGap);
+                            qy = hh + offsetY + (k / 2) * (qd + clusterGap);
                         }
                         TileBtn qb = addTile(g, q[i], qx, qy, qd, false, c);
                         qb.onLong = new Runnable() { @Override public void run() { HoldMenu.openConn(CC.this, blockGroup); } };
@@ -1054,8 +1058,37 @@ final class Overlay {
         }
 
         // ------------------------------------------------------------ connectivity page, app tiles, open animation
+        static String normalizeTileText(String value) {
+            return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "");
+        }
+
+        static String tileSearchText(Object tile) {
+            StringBuilder out = new StringBuilder(specOf(tile));
+            try {
+                Object state = XposedHelpers.callMethod(tile, "getState");
+                if (state != null) {
+                    for (String field : new String[]{"label", "secondaryLabel", "contentDescription"}) {
+                        try {
+                            Object value = XposedHelpers.getObjectField(state, field);
+                            if (value != null) out.append(' ').append(value);
+                        } catch (Throwable ignored) { }
+                    }
+                }
+            } catch (Throwable ignored) { }
+            return normalizeTileText(out.toString());
+        }
+
+        static boolean tileMatches(Object tile, String key) {
+            String needle = normalizeTileText(key);
+            return !needle.isEmpty() && tileSearchText(tile).contains(needle);
+        }
+
         static Object findTile(List<Object> all, java.util.Set<Object> used, String... keys) {
-            for (String k : keys) for (Object t : all) if (!used.contains(t) && specOf(t).toLowerCase(Locale.ROOT).contains(k)) { used.add(t); return t; }
+            // Prefer stable internal specs; fall back to the displayed QS label for vendor-specific specs.
+            for (String k : keys) for (Object t : all)
+                if (!used.contains(t) && normalizeTileText(specOf(t)).contains(normalizeTileText(k))) { used.add(t); return t; }
+            for (String k : keys) for (Object t : all)
+                if (!used.contains(t) && tileMatches(t, k)) { used.add(t); return t; }
             return null;
         }
 
@@ -1805,13 +1838,15 @@ final class Overlay {
         }
 
         static Object take(List<Object> pool, String... keys) {
+            // Internal spec first, visible label second (e.g. ColorOS Quick Share vendor specs).
             for (String k : keys)
                 for (int i = 0; i < pool.size(); i++)
-                    if (specOf(pool.get(i)).contains(k)) return pool.remove(i);
+                    if (normalizeTileText(specOf(pool.get(i))).contains(normalizeTileText(k))) return pool.remove(i);
+            for (String k : keys)
+                for (int i = 0; i < pool.size(); i++)
+                    if (tileMatches(pool.get(i), k)) return pool.remove(i);
             return null;
         }
-
-        static Object any(List<Object> pool) { return pool.isEmpty() ? null : pool.remove(0); }
 
         FrameLayout.LayoutParams lp(int x, int y, int w, int h) {
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(w, h);
@@ -1912,7 +1947,7 @@ final class Overlay {
                 int blockFill = new int[]{0x12FFFFFF, 0x20FFFFFF, 0x3CFFFFFF}[Math.max(0, Math.min(2, layoutPrefs().getInt("block_glass", 1)))];
 
                 String[] cs = layoutPrefs().getString("conn_slots_v2", "").split("\\|", -1);
-                String[][] defaults = {{"airplane", "flight"}, {"quickshare", "quick_share", "share"}, {"wifi", "wlan"}, {"cell", "mobile", "sim", "data"}, {"bt", "bluetooth"}, {"hotspot", "tether"}, {"vpn"}};
+                String[][] defaults = {{"airplane", "flight"}, {"quickshare", "quick_share", "share"}, {"wifi", "wlan"}, {"cell", "mobile", "sim", "data"}, {"bt", "bluetooth"}, {"hotspot", "tether"}, {"vpn", "nfc", "location"}};
                 final Object[] q = new Object[BLOCK_SLOTS];
                 for (int i = 0; i < BLOCK_SLOTS; i++) {
                     String want = i < cs.length ? cs[i] : "";
@@ -1920,7 +1955,7 @@ final class Overlay {
                         for (Object o : allTiles) if (specOf(o).equals(want)) { q[i] = o; pool.remove(o); break; }
                     } else q[i] = take(pool, defaults[i]);
                 }
-                for (int i = 0; i < 3; i++) if (q[i] == null) q[i] = any(pool);
+                // Do not fill missing semantic slots with an unrelated tile (e.g. Focus in Quick Share's slot).
                 connTiles.clear();
                 for (Object o : q) if (o != null) connTiles.add(o);
                 for (String k : new String[]{"hotspot", "tether", "nfc", "location"})
@@ -2138,7 +2173,7 @@ final class Overlay {
             this.tile = tile;
             bg = new GlassBg(0x0EFFFFFF, -1);
             setBackground(bg);
-            Glassify.apply(this, -1f);
+            Glassify.apply(this, -1f, true, false);
             icon = new ImageView(c);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             int pad = Math.round(dia * 0.23f);
@@ -2305,7 +2340,7 @@ final class Overlay {
             super(c);
             this.isVol = isVol;
             setBackground(bg);
-            Glassify.apply(this, -1f);
+            Glassify.apply(this, -1f, false, true);
             fill.setColor(0xEBFFFFFF);
             anim = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
             setContentDescription(isVol ? "Volume slider. Tap for expanded control" : "Brightness slider. Tap for expanded control");
@@ -2520,7 +2555,7 @@ final class Overlay {
         Media(Context c, int w, int h) {
             super(c);
             setBackground(new GlassBg(0x18FFFFFF, dp(c, 26)));
-            Glassify.apply(this, dp(c, 26));
+            Glassify.apply(this, dp(c, 26), false, true);
             setClickable(true);
             setFocusable(true);
             setContentDescription("Open expanded music player");
@@ -3220,7 +3255,7 @@ final class Overlay {
     static final class GlassView extends View {
         final int fillC, radC;
         boolean blurTried = true;
-        GlassView(Context c, int fill, int radius) { super(c); fillC = fill; radC = radius; setBackground(new GlassBg(fill, radius)); Glassify.apply(this, radius); }
+        GlassView(Context c, int fill, int radius) { super(c); fillC = fill; radC = radius; setBackground(new GlassBg(fill, radius)); Glassify.apply(this, radius, false, true); }
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
