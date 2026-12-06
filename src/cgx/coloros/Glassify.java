@@ -32,7 +32,7 @@ final class Glassify {
     }
 
     // ---- motion pulse: per-tile blur is switched off while pages move, then fades back in ----
-    private static final class Entry { final WeakReference<Drawable> d; final int radius; Entry(Drawable d, int r) { this.d = new WeakReference<>(d); radius = r; } }
+    private static final class Entry { final WeakReference<Drawable> d; final int radius; final float factor; Entry(Drawable d, int r, float f) { this.d = new WeakReference<>(d); radius = r; factor = f; } }
     private static final ArrayList<Entry> ENTRIES = new ArrayList<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static boolean moving;
@@ -40,9 +40,11 @@ final class Glassify {
         @Override public void run() { moving = false; setAll(false); }
     };
 
+    static void register(Drawable d, int radius, float motionFactor) { ENTRIES.add(new Entry(d, radius, motionFactor)); }
+
     /** Call from any per-frame motion; cheap and debounced. */
     static void pulse() {
-        if (quality == 0 || ENTRIES.isEmpty()) return;
+        if (ENTRIES.isEmpty()) return;
         if (!moving) { moving = true; setAll(true); }
         MAIN.removeCallbacks(RESTORE);
         MAIN.postDelayed(RESTORE, 140L);
@@ -53,7 +55,7 @@ final class Glassify {
             Entry e = it.next();
             Drawable d = e.d.get();
             if (d == null) { it.remove(); continue; }
-            try { XposedHelpers.callMethod(d, "setBlurRadius", Integer.valueOf(off ? 0 : e.radius)); } catch (Throwable ignore) { }
+            try { XposedHelpers.callMethod(d, "setBlurRadius", Integer.valueOf(off ? Math.round(e.radius * e.factor) : e.radius)); } catch (Throwable ignore) { }
         }
     }
 
@@ -100,7 +102,7 @@ final class Glassify {
                         Drawable bd = RealBlur.create(view, blurRadius, rad, 0x10000000);
                         if (bd != null) {
                             blurDrawable = bd;
-                            ENTRIES.add(new Entry(bd, blurRadius));
+                            ENTRIES.add(new Entry(bd, blurRadius, 0f));
                             Drawable cur = view.getBackground();
                             view.setBackground(cur == null ? bd : new LayerDrawable(new Drawable[]{bd, cur}));
                         } else blurDrawable = new android.graphics.drawable.ColorDrawable(0); // don't retry
@@ -111,7 +113,7 @@ final class Glassify {
                     float dens = view.getResources().getDisplayMetrics().density;
                     float minDim = Math.min(w, h);
                     // Tiny icons and mini-cluster controls are too small for a lens; skip them cleanly.
-                    if (doLens && android.os.Build.VERSION.SDK_INT >= 33 && lens && lvl > 0
+                    if (doLens && quality == 1 && android.os.Build.VERSION.SDK_INT >= 33 && lens && lvl > 0
                             && !Overlay.Glow.cheap && minDim >= 64f * dens) {
                         if (shader == null) shader = new RuntimeShader(SRC);
                         shader.setFloatUniform("size", (float) w, (float) h);

@@ -548,7 +548,7 @@ final class Overlay {
         void blurBehind(View except, boolean on) {
             try {
                 if (android.os.Build.VERSION.SDK_INT < 31) return;
-                android.graphics.RenderEffect fx = on ? android.graphics.RenderEffect.createBlurEffect(20f, 20f, android.graphics.Shader.TileMode.CLAMP) : null;
+                android.graphics.RenderEffect fx = (on && Glassify.quality == 1) ? android.graphics.RenderEffect.createBlurEffect(20f, 20f, android.graphics.Shader.TileMode.CLAMP) : null;
                 for (int i = 0; i < getChildCount(); i++) { View ch = getChildAt(i); if (ch != except && ch.getTag() == null) ch.setRenderEffect(fx); }
             } catch (Throwable ignore) { }
         }
@@ -1451,6 +1451,19 @@ final class Overlay {
                 final android.content.SharedPreferences pf = layoutPrefs();
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
+                col.addView(Ui.header(c, "Preset"));
+                col.addView(Ui.segmented(c, "Effects preset (Smooth = highest FPS)", new String[]{"Smooth", "Balanced", "Max glass"}, pf.getInt("preset", 1), i -> {
+                    android.content.SharedPreferences.Editor ed = pf.edit().putInt("preset", i).putInt("real_blur", 1);
+                    if (i == 0) ed.putInt("blur_quality", 0).putInt("tile_blur", 0).putInt("refraction", 0).putInt("bg_blur", 40);
+                    else if (i == 1) ed.putInt("blur_quality", 0).putInt("tile_blur", 0).putInt("refraction", 1).putInt("bg_blur", 50);
+                    else ed.putInt("blur_quality", 1).putInt("tile_blur", 1).putInt("refraction", 1).putInt("bg_blur", 60);
+                    ed.apply();
+                    HoldMenu.load(pf);
+                    Glassify.blur = pf.getInt("tile_blur", 1) != 0;
+                    if (getWidth() > 0) build(getWidth());
+                }));
+                col.addView(Ui.segmented(c, "FPS counter", new String[]{"Off", "On"}, pf.getInt("fps_meter", 0), i -> { pf.edit().putInt("fps_meter", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                col.addView(Ui.segmented(c, "Tilt on page switch", new String[]{"Off", "On"}, pf.getInt("tilt_page", 1), i -> { pf.edit().putInt("tilt_page", i).apply(); HoldMenu.load(pf); }));
                 col.addView(Ui.header(c, "Appearance"));
                 col.addView(Ui.segmented(c, "Active tile style", new String[]{"Colored icon", "Solid tile"}, pf.getInt("active_style", 0), i -> { pf.edit().putInt("active_style", i).apply(); refreshAll(); }));
                 col.addView(Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
@@ -1460,7 +1473,7 @@ final class Overlay {
                 col.addView(Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
                 final LinearLayout colRef = col;
-                col.addView(Ui.seek(c, "Tilt angle (\u00b0)", 0, 30, pf.getInt("tilt_deg", Tilt.DEFAULT_DEG), i -> { pf.edit().putInt("tilt_deg", i).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
+                col.addView(Ui.seek(c, "Tilt angle (\u00b0)", 0, 25, pf.getInt("tilt_deg", Tilt.DEFAULT_DEG), i -> { pf.edit().putInt("tilt_deg", i).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
                 col.addView(Ui.button(c, "Reset tilt angle (12\u00b0)", () -> { pf.edit().putInt("tilt_deg", Tilt.DEFAULT_DEG).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
                 col.addView(Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Spring feel", new String[]{"Soft", "Normal", "Snappy"}, pf.getInt("spring_lvl", 1), i -> { pf.edit().putInt("spring_lvl", i).apply(); HoldMenu.load(pf); }));
@@ -2035,6 +2048,11 @@ final class Overlay {
                     FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(layoutW - 2 * M, stripH, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
                     sp.topMargin = Math.round(20 * d);
                     addView(new StatusStrip(c), sp);
+                }
+                if (layoutPrefs().getInt("fps_meter", 0) == 1) {
+                    FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+                    fl.topMargin = dp(c, 70); fl.leftMargin = dp(c, 10);
+                    addView(new FpsMeter(c), fl);
                 }
                 pg2.jumpTo(curPageIdx);
                 Pager.boost(this);

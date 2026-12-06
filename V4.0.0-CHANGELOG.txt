@@ -1,7 +1,7 @@
 ColorOS Control Center v4.0.0 (Part 1) - tilt and blur performance
 
 1. Row-by-row page reload removed. Pages and menus appear whole (RowReveal is now a no-op).
-2. One tilt angle everywhere (Settings > Tilt angle, 0-30 deg, default 12, with Reset). Tile menus, Settings,
+2. One tilt angle everywhere (Settings > Tilt angle, 0-25 deg, default 12, with Reset). Tile menus, Settings,
    Add tiles sheets, the connectivity expand, the pull-down and page switching all scale from it.
 3. Page switching tilts once per switch, only while the switch animation runs. Dragging and scrolling no longer tilt.
 4. Blur quality (Settings): Fast (default) lets tiles ride on the single full-screen backdrop blur;
@@ -10,3 +10,9 @@ ColorOS Control Center v4.0.0 (Part 1) - tilt and blur performance
 5. Settings / Add sheets no longer stagger rows on open, which removes a large part of the slow open.
 
 Not compiled or device-tested here. GitHub Actions is the first compile check.
+
+Part 3 - blur lag, round 2
+- Full-screen backdrop blur is capped (60 px) in Fast mode and drops to 40% of its radius while pages move.
+- Opening Settings/menus no longer puts a RenderEffect blur over the whole page in Fast mode (main cause of the slow open).
+- Edge-refraction lens shader runs only in Quality mode (it forces off-screen layers on every surface).
+- New: effects presets (Smooth / Balanced / Max glass), FPS counter, Tilt on page switch toggle.

@@ -75,7 +75,7 @@ final class Pager extends FrameLayout {
             v.setScaleY(s);
             // Do not fade the page to half-opacity while it is moving: that caused the visible
             // brightness/color jump and made glass details look as if they vanished mid-swipe.
-            v.setAlpha(1f);
+            v.setAlpha(tiltOn ? 1f - 0.2f * Math.min(1f, dist) : 1f);
             v.setRotationX(tiltOn ? Math.max(-1f, Math.min(1f, -offset)) * Tilt.deg * 0.55f : 0f);
             v.setRotationY(0f);
             v.setVisibility(dist >= 1.06f ? INVISIBLE : VISIBLE);
@@ -112,7 +112,7 @@ final class Pager extends FrameLayout {
         }
         boost(this);
         setLayers(true);
-        tiltOn = Tilt.deg > 0.5f && Math.abs(pos - target) > 0.02f;
+        tiltOn = Tilt.page && Tilt.deg > 0.5f && Math.abs(pos - target) > 0.02f;
         spring.start(pos, velocityPagesPerSec, target, 170f, 0.82f, new SpringDriver.Update() {
             @Override public void on(float value) { pos = value; apply(); notifyPage(); }
         }, new Runnable() {

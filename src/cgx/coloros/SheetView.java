@@ -90,7 +90,7 @@ final class SheetView extends FrameLayout {
         spring.start(1f, 0f, 0f, 190f, 0.82f, new SpringDriver.Update() {
             @Override public void on(float v) {
                 panel.setTranslationY(v * from);
-                panel.setRotationX(Tilt.deg * v);
+                panel.setRotationX(Math.min(Tilt.deg * 0.6f, 14f) * v);
                 float scale = 1f - 0.018f * v;
                 panel.setScaleX(scale); panel.setScaleY(scale);
             }
@@ -103,7 +103,7 @@ final class SheetView extends FrameLayout {
         spring.start(from, 0f, 1f, 260f, 1.0f, new SpringDriver.Update() {
             @Override public void on(float v) {
                 panel.setTranslationY(v * to);
-                panel.setRotationX(Tilt.deg * v);
+                panel.setRotationX(Math.min(Tilt.deg * 0.6f, 14f) * v);
                 float scale = 1f - 0.018f * v;
                 panel.setScaleX(scale); panel.setScaleY(scale);
             }
