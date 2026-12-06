@@ -921,7 +921,7 @@ final class Overlay {
             TextView badge = new TextView(c);
             badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
             badge.setTypeface(Fonts.semi(c)); badge.setGravity(Gravity.CENTER);
-            badge.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(badge, -1f);
+            badge.setBackground(new GlassBg(0x47FFFFFF, -1)); Glassify.badge(badge);
             badge.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     savePos(freezeLayout(P));
@@ -1179,19 +1179,19 @@ final class Overlay {
                 });
                 TextView rm = new TextView(c);
                 rm.setText("\u2212"); rm.setTextColor(Color.WHITE); rm.setTextSize(16); rm.setTypeface(Fonts.semi(c)); rm.setGravity(Gravity.CENTER);
-                rm.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(rm, -1f);
+                rm.setBackground(new GlassBg(0x47FFFFFF, -1)); Glassify.badge(rm);
                 rm.setOnClickListener(v -> { hidden.add(id); order.remove(id); saveConn(order, wide, hidden); });
                 f.addView(rm, lp(r[0] - dp(c, 4), r[1] - dp(c, 4), dp(c, 24), dp(c, 24)));
                 TextView rs = new TextView(c);
                 rs.setText(wd ? "\u21e5" : "\u2194"); rs.setTextColor(Color.WHITE); rs.setTextSize(13); rs.setTypeface(Fonts.semi(c)); rs.setGravity(Gravity.CENTER);
-                rs.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(rs, -1f);
+                rs.setBackground(new GlassBg(0x47FFFFFF, -1)); Glassify.badge(rs);
                 rs.setOnClickListener(v -> { wide.put(id, !wd); saveConn(order, wide, hidden); });
                 f.addView(rs, lp(r[0] + r[2] - dp(c, 20), r[1] - dp(c, 4), dp(c, 24), dp(c, 24)));
             }
             if (editing && !hidden.isEmpty()) {
                 TextView add = new TextView(c);
                 add.setText("+  Add (" + hidden.size() + ")"); add.setTextColor(Color.WHITE); add.setTextSize(15); add.setTypeface(Fonts.semi(c)); add.setGravity(Gravity.CENTER);
-                add.setBackground(new GlassBg(0x26FFFFFF, -1)); Glassify.apply(add, -1f);
+                add.setBackground(new GlassBg(0x38FFFFFF, -1)); Glassify.badge(add);
                 add.setOnClickListener(v -> {
                     LinearLayout lc = new LinearLayout(c);
                     lc.setOrientation(LinearLayout.VERTICAL);
@@ -1288,7 +1288,7 @@ final class Overlay {
                 TextView badge = new TextView(c);
                 badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
                 badge.setTypeface(Fonts.semi(c)); badge.setGravity(Gravity.CENTER);
-                badge.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(badge, -1f);
+                badge.setBackground(new GlassBg(0x47FFFFFF, -1)); Glassify.badge(badge);
                 g.addView(badge, new FrameLayout.LayoutParams(dp(c, 24), dp(c, 24)));
                 setupWidgetEdit(P, g, idx);
             }
@@ -1464,6 +1464,9 @@ final class Overlay {
                 }));
                 col.addView(Ui.segmented(c, "FPS counter", new String[]{"Off", "On"}, pf.getInt("fps_meter", 0), i -> { pf.edit().putInt("fps_meter", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Tilt on page switch", new String[]{"Off", "On"}, pf.getInt("tilt_page", 1), i -> { pf.edit().putInt("tilt_page", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.segmented(c, "Haptic feedback", new String[]{"Off", "On"}, pf.getInt("haptics", 1), i -> { pf.edit().putInt("haptics", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.segmented(c, "Parallax (moves with your phone)", new String[]{"Off", "On"}, pf.getInt("parallax", 0), i -> { pf.edit().putInt("parallax", i).apply(); HoldMenu.load(pf); if (pager != null) pager.startPar(); }));
+                col.addView(Ui.segmented(c, "Auto performance (drops to Fast if laggy)", new String[]{"Off", "On"}, pf.getInt("auto_perf", 1), i -> { pf.edit().putInt("auto_perf", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.header(c, "Appearance"));
                 col.addView(Ui.segmented(c, "Active tile style", new String[]{"Colored icon", "Solid tile"}, pf.getInt("active_style", 0), i -> { pf.edit().putInt("active_style", i).apply(); refreshAll(); }));
                 col.addView(Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
@@ -2054,6 +2057,8 @@ final class Overlay {
                     fl.topMargin = dp(c, 70); fl.leftMargin = dp(c, 10);
                     addView(new FpsMeter(c), fl);
                 }
+                if (Glassify.quality == 1 && layoutPrefs().getInt("auto_perf", 1) == 1)
+                    addView(new AutoPerf(c, layoutPrefs()), new FrameLayout.LayoutParams(1, 1));
                 pg2.jumpTo(curPageIdx);
                 Pager.boost(this);
                 if (keepSheet != null) {
@@ -2560,6 +2565,11 @@ final class Overlay {
         SeekBar expandedSeek;
         Glyph expandedPlay;
         boolean userSeeking = false;
+        // the music page keeps its own references: the mini-player menu reuses expanded* and used to wipe them
+        ImageView pArt, pBg;
+        TextView pTitle, pSub, pTime, pTimeEnd;
+        Glyph pPlay;
+        SeekBar pSeek;
         boolean sessionQueryLogged = false;
         final Handler handler = new Handler(Looper.getMainLooper());
         final Runnable sessionPoll = new Runnable() {
@@ -2715,6 +2725,27 @@ final class Overlay {
                     expandedSeek.setProgress(duration > 0 ? (int) Math.min(1000, position * 1000 / duration) : 0);
                     if (expandedTime != null) expandedTime.setText(formatTime(position));
                     if (expandedTimeEnd != null) expandedTimeEnd.setText(formatTime(duration));
+                }
+                if (pTitle != null && pTitle != expandedTitle) {
+                    pTitle.setText(titleText);
+                    if (pSub != null) pSub.setText(artistText);
+                    if (pArt != null) pArt.setImageBitmap(bm);
+                    if (pBg != null) {
+                        pBg.setImageBitmap(bm);
+                        try {
+                            if (android.os.Build.VERSION.SDK_INT >= 31)
+                                pBg.setRenderEffect(bm != null ? android.graphics.RenderEffect.createBlurEffect(70f, 70f, android.graphics.Shader.TileMode.CLAMP) : null);
+                        } catch (Throwable ignore) { }
+                    }
+                    if (pPlay != null) pPlay.set(playing ? Glyph.PAUSE : Glyph.PLAY, Color.WHITE);
+                    if (pSeek != null && !userSeeking) {
+                        long dur = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
+                        long pos = ps == null ? 0 : Math.max(0, ps.getPosition());
+                        pSeek.setMax(1000);
+                        pSeek.setProgress(dur > 0 ? (int) Math.min(1000, pos * 1000 / dur) : 0);
+                        if (pTime != null) pTime.setText(formatTime(pos));
+                        if (pTimeEnd != null) pTimeEnd.setText(formatTime(dur));
+                    }
                 }
             } catch (Throwable t) { Hook.log("media update: " + t); }
         }
@@ -2922,6 +2953,8 @@ final class Overlay {
                 col.addView(speakerPill(c, d, "Control Other Speakers & TVs", true), pillLp(d, 16, 46));
                 pg.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
                 expandedPage = pg;
+                pArt = expandedArt; pBg = expandedBg; pTitle = expandedTitle; pSub = expandedSub;
+                pTime = expandedTime; pTimeEnd = expandedTimeEnd; pPlay = expandedPlay; pSeek = expandedSeek;
                 update();
                 return pg;
             } catch (Throwable t) { Hook.log("music page: " + t); return null; }

@@ -15,6 +15,43 @@ final class Pager extends FrameLayout {
     final List<View> pages = new ArrayList<>();
     float pos, scrub;
     private boolean tiltOn;
+    float parX, parY;
+    private android.hardware.SensorManager sm;
+    private android.hardware.SensorEventListener sl;
+
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); startPar(); }
+    @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); stopPar(); }
+
+    /** Parallax: pages lean a few degrees with the phone's tilt, relative to how you are holding it. Off by default. */
+    void startPar() {
+        stopPar();
+        if (!Tilt.parallax) return;
+        try {
+            sm = (android.hardware.SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
+            android.hardware.Sensor s = sm == null ? null : sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER);
+            if (s == null) return;
+            sl = new android.hardware.SensorEventListener() {
+                float bx, bz; boolean init;
+                @Override public void onSensorChanged(android.hardware.SensorEvent e) {
+                    float x = e.values[0], z = e.values[2];
+                    if (!init) { bx = x; bz = z; init = true; }
+                    bx += (x - bx) * 0.02f; bz += (z - bz) * 0.02f;
+                    float max = 4f * Tilt.k();
+                    float ty = Math.max(-1f, Math.min(1f, -(x - bx) / 3f)) * max;
+                    float tx = Math.max(-1f, Math.min(1f, (z - bz) / 3f)) * max;
+                    float ny = parY + (ty - parY) * 0.2f, nx = parX + (tx - parX) * 0.2f;
+                    if (Math.abs(ny - parY) > 0.05f || Math.abs(nx - parX) > 0.05f) { parY = ny; parX = nx; apply(); }
+                }
+                @Override public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) { }
+            };
+            sm.registerListener(sl, s, android.hardware.SensorManager.SENSOR_DELAY_UI);
+        } catch (Throwable t) { Hook.log("parallax: " + t); }
+    }
+
+    void stopPar() {
+        try { if (sm != null && sl != null) sm.unregisterListener(sl); } catch (Throwable ignore) { }
+        sl = null; parX = 0f; parY = 0f;
+    }
     boolean locked;
     Runnable onPage;
     private final SpringDriver spring = new SpringDriver(), scrubSpring = new SpringDriver(), expSpring = new SpringDriver();
@@ -76,8 +113,8 @@ final class Pager extends FrameLayout {
             // Do not fade the page to half-opacity while it is moving: that caused the visible
             // brightness/color jump and made glass details look as if they vanished mid-swipe.
             v.setAlpha(tiltOn ? 1f - 0.2f * Math.min(1f, dist) : 1f);
-            v.setRotationX(tiltOn ? Math.max(-1f, Math.min(1f, -offset)) * Tilt.deg * 0.55f : 0f);
-            v.setRotationY(0f);
+            v.setRotationX((tiltOn ? Math.max(-1f, Math.min(1f, -offset)) * Tilt.deg * 0.55f : 0f) + parX);
+            v.setRotationY(parY);
             v.setVisibility(dist >= 1.06f ? INVISIBLE : VISIBLE);
         }
         if (Math.abs(pos - Math.round(pos)) > 0.001f || scrub > 0.001f) Glassify.pulse();
@@ -111,6 +148,7 @@ final class Pager extends FrameLayout {
         if (Math.abs(pos - target) > 0.02f) {
         }
         boost(this);
+        if (Tilt.haptic && Math.abs(pos - target) > 0.02f) { try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { } }
         setLayers(true);
         tiltOn = Tilt.page && Tilt.deg > 0.5f && Math.abs(pos - target) > 0.02f;
         spring.start(pos, velocityPagesPerSec, target, 170f, 0.82f, new SpringDriver.Update() {

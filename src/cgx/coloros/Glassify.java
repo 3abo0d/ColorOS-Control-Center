@@ -40,6 +40,26 @@ final class Glassify {
         @Override public void run() { moving = false; setAll(false); }
     };
 
+    static boolean isMoving() { return moving; }
+
+    /** Small always-on glass for edit badges: a tiny blur layer is cheap and keeps the "-" looking like real glass. */
+    static void badge(final View v) {
+        v.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            boolean done;
+            @Override public void onLayoutChange(View view, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if (done || r <= l || b <= t || !view.isAttachedToWindow() || !Overlay.Glow.realBlur) return;
+                done = true;
+                try {
+                    Drawable bd = RealBlur.create(view, 40, Math.min(r - l, b - t) / 2f, 0x14FFFFFF);
+                    if (bd == null) return;
+                    Drawable cur = view.getBackground();
+                    view.setBackground(cur == null ? bd : new LayerDrawable(new Drawable[]{bd, cur}));
+                    ENTRIES.add(new Entry(bd, 40, 0f));
+                } catch (Throwable ignore) { }
+            }
+        });
+    }
+
     static void register(Drawable d, int radius, float motionFactor) { ENTRIES.add(new Entry(d, radius, motionFactor)); }
 
     /** Call from any per-frame motion; cheap and debounced. */

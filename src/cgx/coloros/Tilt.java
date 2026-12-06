@@ -7,12 +7,12 @@ import android.view.View;
 final class Tilt {
     static final int DEFAULT_DEG = 12;
     static float deg = DEFAULT_DEG;
-    static boolean page = true;
+    static boolean page = true, haptic = true, parallax;
 
     private Tilt() { }
 
     static void load(SharedPreferences p) {
-        try { page = p.getInt("tilt_page", 1) == 1; } catch (Throwable ignore) { }
+        try { page = p.getInt("tilt_page", 1) == 1; haptic = p.getInt("haptics", 1) == 1; parallax = p.getInt("parallax", 0) == 1; } catch (Throwable ignore) { }
         try { deg = Math.max(0, Math.min(25, p.getInt("tilt_deg", DEFAULT_DEG))); } catch (Throwable ignore) { }
     }
 

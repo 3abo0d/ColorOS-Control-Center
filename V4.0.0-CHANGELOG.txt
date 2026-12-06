@@ -16,3 +16,8 @@ Part 3 - blur lag, round 2
 - Opening Settings/menus no longer puts a RenderEffect blur over the whole page in Fast mode (main cause of the slow open).
 - Edge-refraction lens shader runs only in Quality mode (it forces off-screen layers on every surface).
 - New: effects presets (Smooth / Balanced / Max glass), FPS counter, Tilt on page switch toggle.
+
+Part 4
+- Music page now shows the playing track: the mini-player menu reused the same views and wiped the page's references.
+- Edit-mode "-" badge (and add/resize badges) are now light glass with their own small blur.
+- New: Haptic feedback, Parallax (pages lean with the phone, off by default), Auto performance (switches to Fast blur after repeated slow frames in Quality mode).

@@ -499,6 +499,7 @@ final class HoldMenu extends FrameLayout {
     }
 
     void animateIn() {
+        if (Tilt.haptic) { try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) { } }
         card.setCameraDistance(10000f * d);
         card.setPivotX(ox - cardLeft);
         card.setPivotY(oy - cardTop);
