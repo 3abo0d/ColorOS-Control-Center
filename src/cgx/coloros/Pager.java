@@ -18,6 +18,7 @@ final class Pager extends FrameLayout {
     Runnable onPage;
     private final SpringDriver spring = new SpringDriver(), scrubSpring = new SpringDriver(), expSpring = new SpringDriver();
     private final int slop, bottomZone;
+    private final float density;
     private float downY, downX, lastY;
     private boolean dragging, layers, busy;
     private VelocityTracker vt;
@@ -25,7 +26,8 @@ final class Pager extends FrameLayout {
     Pager(Context c) {
         super(c);
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
-        bottomZone = Math.round(64 * c.getResources().getDisplayMetrics().density);
+        density = c.getResources().getDisplayMetrics().density;
+        bottomZone = Math.round(64 * density);
         setClipChildren(false);
     }
 
@@ -38,9 +40,13 @@ final class Pager extends FrameLayout {
     }
 
     private void setLayers(boolean on) {
-        if (layers == on) return;
-        layers = on;
-        for (View v : pages) v.setLayerType(on ? LAYER_TYPE_HARDWARE : LAYER_TYPE_NONE, null);
+        // BackgroundBlurDrawable samples the live window behind each page. Forcing an off-screen
+        // hardware layer while it moves can make that sample disappear or change tint on ColorOS.
+        // The views are already hardware accelerated; reserve explicit layers for blur-disabled mode.
+        boolean use = on && !Overlay.Glow.realBlur;
+        if (layers == use) return;
+        layers = use;
+        for (View v : pages) v.setLayerType(use ? LAYER_TYPE_HARDWARE : LAYER_TYPE_NONE, null);
     }
 
     void addPage(View v) {
@@ -57,13 +63,21 @@ final class Pager extends FrameLayout {
         float sc = 1f - 0.16f * scrub;
         for (int i = 0; i < pages.size(); i++) {
             View v = pages.get(i);
-            float dist = Math.abs(i - pos);
-            v.setTranslationY((i - pos) * h);
-            float s = (1f - 0.05f * Math.min(1f, dist)) * sc;
+            float offset = i - pos;
+            float dist = Math.abs(offset);
+            v.setTranslationY(offset * h);
+            float s = (1f - 0.025f * Math.min(1f, dist)) * sc;
+            v.setPivotX(getWidth() * 0.5f);
+            v.setPivotY(offset >= 0f ? 0f : h);
+            v.setCameraDistance(10000f * density);
             v.setScaleX(s);
             v.setScaleY(s);
-            v.setAlpha(1f - 0.55f * Math.min(1f, dist));
-            v.setVisibility(dist >= 1.02f ? INVISIBLE : VISIBLE);
+            // Do not fade the page to half-opacity while it is moving: that caused the visible
+            // brightness/color jump and made glass details look as if they vanished mid-swipe.
+            v.setAlpha(1f);
+            v.setRotationX(Math.max(-3.2f, Math.min(3.2f, -offset * 3.2f)));
+            v.setRotationY(0f);
+            v.setVisibility(dist >= 1.06f ? INVISIBLE : VISIBLE);
         }
     }
 
@@ -92,6 +106,10 @@ final class Pager extends FrameLayout {
     void goTo(int page, float velocityPagesPerSec) {
         endBusy();
         final int target = Math.max(0, Math.min(pages.size() - 1, page));
+        if (Math.abs(pos - target) > 0.02f) {
+            if (target == 1) RowReveal.revealDeep(pages.get(target), density, 22L);
+            else if (target == 2 || target == 3) RowReveal.reveal(pages.get(target), density, 22L);
+        }
         boost(this);
         setLayers(true);
         spring.start(pos, velocityPagesPerSec, target, 170f, 0.82f, new SpringDriver.Update() {
@@ -123,6 +141,11 @@ final class Pager extends FrameLayout {
         to.setScaleX(fromScale);
         to.setScaleY(fromScale);
         to.setAlpha(0f);
+        if (target == 2) RowReveal.reveal(to, density, 22L);
+        else if (target == 1) RowReveal.revealDeep(to, density, 22L);
+        to.setRotationX(-7f);
+        to.setRotationY((cx < getWidth() * 0.5f ? -1f : 1f) * 4f);
+        from.setRotationX(2.5f);
         notifyPage();
         expSpring.start(0f, 0f, 1f, 150f, 0.76f, new SpringDriver.Update() {
             @Override public void on(float t) {
@@ -130,8 +153,11 @@ final class Pager extends FrameLayout {
                 to.setScaleX(s);
                 to.setScaleY(s);
                 to.setAlpha(Math.max(0f, Math.min(1f, t * 2.4f)));
+                to.setRotationX(-7f * (1f - t));
+                to.setRotationY((cx < getWidth() * 0.5f ? -1f : 1f) * 4f * (1f - t));
                 from.setAlpha(Math.max(0f, 1f - t * 1.6f));
-                float fs = 1f + 0.10f * Math.min(1f, t);
+                from.setRotationX(2.5f * (1f - t));
+                float fs = 1f + 0.06f * Math.min(1f, t);
                 from.setScaleX(fs);
                 from.setScaleY(fs);
             }

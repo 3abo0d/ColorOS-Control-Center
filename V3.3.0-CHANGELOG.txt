@@ -1,0 +1,12 @@
+ColorOS Control Center v3.3.0 — motion and blur stability
+
+1. Page transitions no longer fade pages to 45% opacity. This prevents the obvious brightness/color jump during swipes. A subtle 3D hinge replaces the heavy fade.
+2. Explicit hardware layers are skipped during page motion whenever real backdrop blur is enabled. Android still renders the views with hardware acceleration; this avoids an unnecessary off-screen layer that can interfere with BackgroundBlurDrawable sampling.
+3. Tile menus and settings/add sheets reveal their rows in a short stagger, using alpha/translation/scale properties rather than custom per-frame drawing.
+4. Menu and sheet opening use a restrained 3D tilt and spring. Music, connectivity and Home pages stagger their visible rows/cards on entry.
+5. Expanded music pages use a live BackgroundBlurDrawable behind the empty artwork area when no playable/paused track metadata exists. If the ROM refuses it, a soft dark gradient remains instead of a flat gray block. Album-art blur is enabled only when artwork exists.
+6. Default connectivity page starts with Bluetooth and hotspot cards, then wide mobile-data, airplane, Wi-Fi, Quick Share, VPN and NFC rows. Existing saved order is preserved.
+
+No Android build or device test was performed in this workspace. GitHub Actions is the compile/signature check.
+
+Reference study: the supplied Samsung APK contains dedicated glass, connectivity, page and row-motion classes, plus row-stagger/response/damping and page-release tuning constants. The implementation here uses Android property transforms and the existing spring driver rather than copying Samsung code.

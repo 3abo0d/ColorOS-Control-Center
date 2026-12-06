@@ -1099,8 +1099,9 @@ final class Overlay {
         }
 
         static final String[][] CONN_DEF = {
-                {"airplane", "2", "airplane", "flight"}, {"wifi", "1", "wifi", "wlan", "internet"}, {"quickshare", "1", "quickshare", "quick_share", "share"},
-                {"data", "1", "cell", "mobile", "data"}, {"bt", "1", "bt", "bluetooth"}, {"hotspot", "2", "hotspot", "tether"},
+                {"bt", "1", "bt", "bluetooth"}, {"hotspot", "1", "hotspot", "tether"},
+                {"data", "2", "cell", "mobile", "data"}, {"airplane", "2", "airplane", "flight"},
+                {"wifi", "2", "wifi", "wlan", "internet"}, {"quickshare", "2", "quickshare", "quick_share", "share"},
                 {"vpn", "2", "vpn"}, {"nfc", "2", "nfc"}};
 
         void saveConn(List<String> order, java.util.Map<String, Boolean> wide, java.util.Set<String> hidden) {
@@ -1117,7 +1118,7 @@ final class Overlay {
             sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
             final FrameLayout f = new FrameLayout(c);
             f.setClipChildren(false);
-            int W = layoutW - 2 * M, gap = dp(c, 12), pillH = dp(c, 70), sq = (W - gap) / 2;
+            int W = layoutW - 2 * M, gap = dp(c, 10), pillH = dp(c, 70), sq = (W - gap) / 2;
             java.util.Set<Object> used = new java.util.HashSet<>();
             final java.util.Map<String, Object> tl = new java.util.LinkedHashMap<>();
             for (String[] def : CONN_DEF) {
@@ -2563,7 +2564,7 @@ final class Overlay {
             int pad = dp(c, 12), as = dp(c, 44);
             art = new ImageView(c);
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            art.setBackgroundColor(0x18FFFFFF);
+            art.setBackgroundColor(Color.TRANSPARENT);
             art.setClipToOutline(true);
             final int rad = dp(c, 10);
             art.setOutlineProvider(new ViewOutlineProvider() {
@@ -2631,12 +2632,21 @@ final class Overlay {
             try {
                 MediaSessionManager msm = (MediaSessionManager) getContext().getSystemService(Context.MEDIA_SESSION_SERVICE);
                 List<MediaController> sessions = msm == null ? Collections.<MediaController>emptyList() : msm.getActiveSessions(null);
+                MediaController pausedWithMetadata = null;
                 for (MediaController candidate : sessions) {
                     PlaybackState state = candidate.getPlaybackState();
+                    MediaMetadata metadata = candidate.getMetadata();
+                    boolean hasTrack = metadata != null && (!TextUtils.isEmpty(metadata.getText(MediaMetadata.METADATA_KEY_TITLE))
+                            || !TextUtils.isEmpty(metadata.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE))
+                            || !TextUtils.isEmpty(metadata.getText(MediaMetadata.METADATA_KEY_ARTIST))
+                            || metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) != null
+                            || metadata.getBitmap(MediaMetadata.METADATA_KEY_ART) != null);
                     if (state != null && (state.getState() == PlaybackState.STATE_PLAYING
-                            || state.getState() == PlaybackState.STATE_BUFFERING)) { pick = candidate; break; }
+                            || state.getState() == PlaybackState.STATE_BUFFERING) && hasTrack) { pick = candidate; break; }
+                    if (pausedWithMetadata == null && state != null && state.getState() == PlaybackState.STATE_PAUSED && hasTrack)
+                        pausedWithMetadata = candidate;
                 }
-                if (pick == null && !sessions.isEmpty()) pick = sessions.get(0);
+                if (pick == null) pick = pausedWithMetadata;
             } catch (Throwable t) {
                 if (!sessionQueryLogged) { sessionQueryLogged = true; Hook.log("media sessions unavailable: " + t); }
             }
@@ -2654,6 +2664,7 @@ final class Overlay {
                 MediaMetadata md = mc == null ? null : mc.getMetadata();
                 PlaybackState ps = mc == null ? null : mc.getPlaybackState();
                 CharSequence t = md == null ? null : md.getText(MediaMetadata.METADATA_KEY_TITLE);
+                if (TextUtils.isEmpty(t) && md != null) t = md.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
                 CharSequence a = md == null ? null : md.getText(MediaMetadata.METADATA_KEY_ARTIST);
                 String titleText = TextUtils.isEmpty(t) ? "Not Playing" : String.valueOf(t);
                 String artistText = a == null ? (mc == null ? "Tap to open music player" : mc.getPackageName()) : String.valueOf(a);
@@ -2667,7 +2678,14 @@ final class Overlay {
                 if (expandedTitle != null) expandedTitle.setText(titleText);
                 if (expandedSub != null) expandedSub.setText(artistText);
                 if (expandedArt != null) expandedArt.setImageBitmap(bm);
-                if (expandedBg != null) expandedBg.setImageBitmap(bm);
+                if (expandedBg != null) {
+                    expandedBg.setImageBitmap(bm);
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= 31 && bm != null)
+                            expandedBg.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(70f, 70f, android.graphics.Shader.TileMode.CLAMP));
+                        else if (android.os.Build.VERSION.SDK_INT >= 31) expandedBg.setRenderEffect(null);
+                    } catch (Throwable ignore) { }
+                }
                 if (expandedPlay != null) expandedPlay.set(playing ? Glyph.PAUSE : Glyph.PLAY, Color.WHITE);
                 if (expandedSeek != null && !userSeeking) {
                     long duration = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
@@ -2683,6 +2701,26 @@ final class Overlay {
         String formatTime(long ms) {
             long sec = Math.max(0, ms / 1000);
             return String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60);
+        }
+
+        void prepareExpandedBackdrop(final ImageView target, final int cornerPx) {
+            final android.graphics.drawable.GradientDrawable fallback = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    new int[]{0x483A4A65, 0x4029364B, 0x55171D29});
+            fallback.setCornerRadius(Math.max(0, cornerPx));
+            target.setBackground(fallback);
+            target.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                boolean attempted;
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                    if (attempted || r <= l || b <= t || !target.isAttachedToWindow()) return;
+                    attempted = true;
+                    if (!Overlay.Glow.realBlur) return;
+                    try {
+                        Drawable blur = RealBlur.create(target, Math.max(BackdropBlur.radiusPx, 76), cornerPx, 0x44202A3A);
+                        if (blur != null) target.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{blur, fallback}));
+                    } catch (Throwable t2) { Hook.log("media fallback blur: " + t2); }
+                }
+            });
         }
 
         void openPlayerApp() {
@@ -2751,7 +2789,7 @@ final class Overlay {
                 expandedBg = new ImageView(c);
                 expandedBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 expandedBg.setScaleX(1.6f); expandedBg.setScaleY(1.6f);
-                try { if (android.os.Build.VERSION.SDK_INT >= 31) expandedBg.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(70f, 70f, android.graphics.Shader.TileMode.CLAMP)); } catch (Throwable ignore) { }
+                prepareExpandedBackdrop(expandedBg, Math.round(30 * d));
                 shell.addView(expandedBg, new FrameLayout.LayoutParams(-1, -1));
                 View scrim = new View(c);
                 scrim.setBackgroundColor(0x33000000);
@@ -2764,7 +2802,7 @@ final class Overlay {
 
                 int artSize = cardW - 2 * pad;
                 FrameLayout artBox = new FrameLayout(c);
-                artBox.setBackground(new GlassBg(0x26FFFFFF, Math.round(24 * d)));
+                artBox.setBackground(new GlassBg(0x0AFFFFFF, Math.round(24 * d)));
                 artBox.setClipToOutline(true);
                 artBox.setOutlineProvider(new ViewOutlineProvider() {
                     @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 24 * d); }
@@ -2917,7 +2955,9 @@ final class Overlay {
                 int pad = Math.round((full ? 34 : 20) * d);
                 final int sr = full ? 0 : Math.round(34 * d);
                 final CardShell shell = new CardShell(c);
-                shell.setBackgroundColor(0xFF3C3C40);
+                shell.setBackground(new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        new int[]{0xFF303746, 0xFF202936, 0xFF171B23}));
                 shell.fill = full;
                 if (full) {
                     shell.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xB32C2C5A, 0xB31A3A5C, 0xB31C1C1E}));
@@ -2931,7 +2971,7 @@ final class Overlay {
                 expandedBg = new ImageView(c);
                 expandedBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 expandedBg.setScaleX(1.5f); expandedBg.setScaleY(1.5f);
-                try { if (android.os.Build.VERSION.SDK_INT >= 31) expandedBg.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(60f, 60f, android.graphics.Shader.TileMode.CLAMP)); } catch (Throwable ignore) { }
+                prepareExpandedBackdrop(expandedBg, sr);
                 shell.addView(expandedBg, new FrameLayout.LayoutParams(-1, -1));
                 View scrim = new View(c);
                 scrim.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x26000000, 0x66000000}));
@@ -2960,7 +3000,7 @@ final class Overlay {
                 int artSize = full ? Math.min(cardW - 2 * pad, Math.round(360 * d)) : Math.round((cardW - 2 * pad) * 0.62f);
                 expandedArt = new ImageView(c);
                 expandedArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                expandedArt.setBackgroundColor(0x22FFFFFF);
+                expandedArt.setBackgroundColor(Color.TRANSPARENT);
                 expandedArt.setClipToOutline(true);
                 final int rad = Math.round(26 * d);
                 expandedArt.setOutlineProvider(new ViewOutlineProvider() {

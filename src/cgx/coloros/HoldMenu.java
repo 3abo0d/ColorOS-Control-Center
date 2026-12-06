@@ -503,17 +503,20 @@ final class HoldMenu extends FrameLayout {
         card.setPivotX(ox - cardLeft);
         card.setPivotY(oy - cardTop);
         final float side = (ox - (cardLeft + card.getLayoutParams().width / 2f)) > 0 ? -1f : 1f;
-        spring.start(0f, 0f, 1f, 230f * springScale, 0.62f, new SpringDriver.Update() {
+        card.setRotationX(-9f);
+        card.setRotationY(7f * side);
+        spring.start(0f, 0f, 1f, 205f * springScale, 0.78f, new SpringDriver.Update() {
             @Override public void on(float v) {
-                float s = 0.28f + 0.72f * v;
+                float s = 0.76f + 0.24f * v;
                 card.setScaleX(s); card.setScaleY(s);
-                card.setAlpha(Math.min(1f, v * 2f));
-                card.setRotationX((1f - v) * -22f);
-                card.setRotationY((1f - v) * 16f * side);
+                card.setAlpha(Math.min(1f, v * 2.2f));
+                card.setRotationX((1f - v) * -9f);
+                card.setRotationY((1f - v) * 7f * side);
             }
         }, null);
+        RowReveal.reveal(col, d, 22L);
         setAlpha(0f);
-        animate().alpha(1f).setDuration(140L).start();
+        animate().alpha(1f).setDuration(150L).start();
     }
 
     void animateOut(final Runnable end) {

@@ -36,7 +36,7 @@ final class SheetView extends FrameLayout {
             @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius); }
         });
         panel.setBackground(new Overlay.GlassBg(0xF01C1C1E, radius));
-        Glassify.apply(panel, radius, false);
+        Glassify.apply(panel, radius, false, false);
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         int pad = Math.round(20 * d);
@@ -66,6 +66,9 @@ final class SheetView extends FrameLayout {
         lp.bottomMargin = Math.round(14 * d);
         addView(panel, lp);
         panel.setTranslationY(panelH + Math.round(80 * d));
+        panel.setCameraDistance(10000f * d);
+        panel.setPivotX(w / 2f);
+        panel.setPivotY(panelH);
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
@@ -78,22 +81,35 @@ final class SheetView extends FrameLayout {
         super.onAttachedToWindow();
         if (blurTried || !Overlay.Glow.realBlur) return;
         blurTried = true;
-        Drawable b = RealBlur.create(this, 80, radius, 0x88101014);
+        Drawable b = RealBlur.create(this, Math.max(BackdropBlur.radiusPx, 80), radius, 0x88101014);
         if (b != null) panel.setBackground(new LayerDrawable(new Drawable[]{b, new Overlay.GlassBg(0x18FFFFFF, radius)}));
     }
 
     void animateIn() {
         final float from = panel.getTranslationY();
-        spring.start(1f, 0f, 0f, 190f, 0.78f, new SpringDriver.Update() {
-            @Override public void on(float v) { panel.setTranslationY(v * from); }
+        spring.start(1f, 0f, 0f, 190f, 0.82f, new SpringDriver.Update() {
+            @Override public void on(float v) {
+                panel.setTranslationY(v * from);
+                panel.setRotationX(7f * v);
+                float scale = 1f - 0.018f * v;
+                panel.setScaleX(scale); panel.setScaleY(scale);
+            }
         }, null);
+        RowReveal.reveal(panel.getChildAt(0) instanceof android.view.ViewGroup
+                ? ((android.view.ViewGroup) panel.getChildAt(0)).getChildAt(1) : null,
+                getResources().getDisplayMetrics().density, 22L);
     }
 
     void animateOut(final Runnable end) {
         final float to = panelH + Math.round(90 * getResources().getDisplayMetrics().density);
         final float from = panel.getTranslationY() / to;
         spring.start(from, 0f, 1f, 260f, 1.0f, new SpringDriver.Update() {
-            @Override public void on(float v) { panel.setTranslationY(v * to); }
+            @Override public void on(float v) {
+                panel.setTranslationY(v * to);
+                panel.setRotationX(7f * v);
+                float scale = 1f - 0.018f * v;
+                panel.setScaleX(scale); panel.setScaleY(scale);
+            }
         }, end);
     }
 }
