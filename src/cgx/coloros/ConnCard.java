@@ -19,9 +19,12 @@ final class ConnCard extends FrameLayout {
     private final Icons.V iconV;
     private final TextView title, sub;
 
+    final boolean wideCard;
+
     ConnCard(Context c, final ClassLoader cl, Object tile, boolean wide, int w, int h) {
         super(c);
         this.tile = tile;
+        this.wideCard = wide;
         final float d = c.getResources().getDisplayMetrics().density;
         setBackground(new Overlay.GlassBg(0x1CFFFFFF, wide ? -1 : Math.round(34 * d)));
         Glassify.apply(this, wide ? -1f : Math.round(34 * d));
@@ -73,6 +76,24 @@ final class ConnCard extends FrameLayout {
         });
     }
 
+    /** Small up/down chevron pair shown after the state text of cards that open a chooser. */
+    static final class Chev extends android.graphics.drawable.Drawable {
+        final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        Chev() { p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeCap(android.graphics.Paint.Cap.ROUND); p.setStrokeJoin(android.graphics.Paint.Join.ROUND); p.setColor(0xB3FFFFFF); }
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float w = b.width(), h = b.height();
+            p.setStrokeWidth(Math.max(1.4f, h * 0.11f));
+            android.graphics.Path a = new android.graphics.Path();
+            a.moveTo(b.left + w * 0.12f, b.top + h * 0.40f); a.lineTo(b.left + w * 0.5f, b.top + h * 0.14f); a.lineTo(b.left + w * 0.88f, b.top + h * 0.40f);
+            a.moveTo(b.left + w * 0.12f, b.top + h * 0.62f); a.lineTo(b.left + w * 0.5f, b.top + h * 0.88f); a.lineTo(b.left + w * 0.88f, b.top + h * 0.62f);
+            c.drawPath(a, p);
+        }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
     void apply(Object st) {
         int state = 1;
         String label = "", secondary = "";
@@ -88,7 +109,15 @@ final class ConnCard extends FrameLayout {
         discBg.setFill(active ? Icons.colorFor(nm) : 0x44FFFFFF);
         title.setText("moon".equals(nm) ? "Focus" : (label.isEmpty() ? Overlay.TileBtn.displayFallbackLabel(spec) : label));
         if (secondary.isEmpty()) secondary = state == 0 ? "" : (active ? "On" : "Off");
-        sub.setText(secondary);
+        String sk = (spec + " " + label).toLowerCase(Locale.ROOT);
+        if (!wideCard && !secondary.isEmpty() && (sk.contains("wifi") || sk.contains("wlan") || sk.contains("bluetooth") || sk.contains("share") || sk.contains("bt"))) {
+            android.text.SpannableString ss = new android.text.SpannableString(secondary + "  ");
+            Chev ch = new Chev();
+            int hpx = Math.max(10, Math.round(sub.getTextSize()));
+            ch.setBounds(0, 0, Math.round(hpx * 0.7f), hpx);
+            ss.setSpan(new android.text.style.ImageSpan(ch, android.text.style.ImageSpan.ALIGN_BASELINE), ss.length() - 1, ss.length(), 0);
+            sub.setText(ss);
+        } else sub.setText(secondary);
         setAlpha(state == 0 ? 0.5f : 1f);
     }
 }

@@ -859,11 +859,21 @@ final class Overlay {
                     g.addView(block, new FrameLayout.LayoutParams(-1, -1));
                     block.setOnLongClickListener(v -> { HoldMenu.openConn(this, block); return true; });
                     block.setOnClickListener(v -> HoldMenu.openConn(this, block));
-                    int qd = Math.round(Math.min(wTile / 2f, hTile / 2f) * 0.70f);
-                    for (int i = 0; i < 4; i++) {
+                    float halfMin = Math.min(wTile / 2f, hTile / 2f);
+                    int hw = wTile / 2, hh = hTile / 2;
+                    for (int i = 0; i < BLOCK_SLOTS; i++) {
                         if (q[i] == null) continue;
-                        int qx = (i % 2) * (wTile / 2) + (wTile / 2 - qd) / 2;
-                        int qy = (i / 2) * (hTile / 2) + (hTile / 2 - qd) / 2;
+                        int qd, qx, qy;
+                        if (i < 3) {   // airplane, quick share, and the big Wi-Fi circle (bottom-left)
+                            qd = Math.round(halfMin * (i == 2 ? 0.84f : 0.70f));
+                            int[] cx = {0, hw, 0}, cy = {0, 0, hh};
+                            qx = cx[i] + (hw - qd) / 2; qy = cy[i] + (hh - qd) / 2;
+                        } else {       // 2x2 mini cluster in the bottom-right quarter
+                            qd = Math.round(halfMin * 0.38f);
+                            int k = i - 3;
+                            qx = hw + (k % 2) * (hw / 2) + (hw / 2 - qd) / 2;
+                            qy = hh + (k / 2) * (hh / 2) + (hh / 2 - qd) / 2;
+                        }
                         TileBtn qb = addTile(g, q[i], qx, qy, qd, false, c);
                         qb.onLong = new Runnable() { @Override public void run() { HoldMenu.openConn(CC.this, blockGroup); } };
                     }
@@ -1024,7 +1034,7 @@ final class Overlay {
                             int trow = Math.max(0, Math.min(38, Math.round((pp[1] + dy - gBaseY) / (float) gRowH)));
                             moved = moveTo(P, index, tcol, trow);
                         } else if (a == MotionEvent.ACTION_UP && kind == 1) {
-                            int slot = (e.getX() > pp[2] / 2f ? 1 : 0) + (e.getY() > pp[3] / 2f ? 2 : 0);
+                            int slot = blockSlotAt(e.getX(), e.getY(), pp[2], pp[3]);
                             showBlockSlotPicker(slot);
                         } else if (a == MotionEvent.ACTION_UP && kind == 5 && e.getX() < dp(c, 32) && e.getY() < dp(c, 32)) {
                             removeAppTile(P.keys.get(index).substring(4));
@@ -1392,11 +1402,11 @@ final class Overlay {
         }
 
         void setBlockSlot(int slot, String spec) {
-            String[] cur = layoutPrefs().getString("conn_slots", "").split("\\|", -1);
-            String[] next = new String[4];
-            for (int i = 0; i < 4; i++) next[i] = i < cur.length ? cur[i] : "";
+            String[] cur = layoutPrefs().getString("conn_slots_v2", "").split("\\|", -1);
+            String[] next = new String[BLOCK_SLOTS];
+            for (int i = 0; i < BLOCK_SLOTS; i++) next[i] = i < cur.length ? cur[i] : "";
             next[slot] = spec;
-            layoutPrefs().edit().putString("conn_slots", String.join("|", next)).apply();
+            layoutPrefs().edit().putString("conn_slots_v2", String.join("|", next)).apply();
             closePage();
             main.postDelayed(rebuildRun, 320L);
         }
@@ -1430,7 +1440,7 @@ final class Overlay {
                 col.addView(Ui.seek(c, "Tile size (dp)", 56, 80, pf.getInt("tile_unit_dp", REF_TILE_UNIT_DP), i -> { pf.edit().putInt("tile_unit_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.seek(c, "Spacing (dp)", 8, 24, pf.getInt("tile_gap_dp", REF_TILE_GAP_DP), i -> { pf.edit().putInt("tile_gap_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.button(c, "Reset layout", () -> {
-                    pf.edit().remove("tile_pos_v1").remove("tile_size_v2").remove(PREF_TILE_ORDER).remove("conn_slots").apply();
+                    pf.edit().remove("tile_pos_v1").remove("tile_size_v2").remove(PREF_TILE_ORDER).remove("conn_slots_v2").apply();
                     if (getWidth() > 0) build(getWidth());
                 }));
                 col.addView(Ui.button(c, "Open Android settings", () -> {
@@ -1619,24 +1629,24 @@ final class Overlay {
             try {
                 final Context c = getContext();
                 final List<Object> tiles = lastTiles;
-                final String[] cur = layoutPrefs().getString("conn_slots", "").split("\\|", -1);
-                final String[] pos = {"Top left", "Top right", "Bottom left", "Bottom right"};
+                final String[] cur = layoutPrefs().getString("conn_slots_v2", "").split("\\|", -1);
+                final String[] pos = {"Top left", "Top right", "Big circle", "Mini 1", "Mini 2", "Mini 3", "Mini 4"};
                 final String[] glassNames = {"Light", "Normal", "Strong"};
-                String[] items = new String[6];
-                for (int i = 0; i < 4; i++) {
+                String[] items = new String[BLOCK_SLOTS + 2];
+                for (int i = 0; i < BLOCK_SLOTS; i++) {
                     String sp = i < cur.length ? cur[i] : "";
                     String nm = "Automatic";
                     if (!sp.isEmpty()) { nm = niceSpecName(sp); for (Object t : tiles) if (specOf(t).equals(sp)) nm = displayName(t); }
                     items[i] = pos[i] + ": " + nm;
                 }
                 final int glass = Math.max(0, Math.min(2, layoutPrefs().getInt("block_glass", 1)));
-                items[4] = "Glass: " + glassNames[glass];
-                items[5] = "Reset block";
+                items[BLOCK_SLOTS] = "Glass: " + glassNames[glass];
+                items[BLOCK_SLOTS + 1] = "Reset block";
                 new Dlg(c).setTitle("Connectivity block")
                         .setItems(items, (dialog, which) -> {
-                            if (which < 4) pickBlockSlot(which, tiles);
-                            else if (which == 4) { layoutPrefs().edit().putInt("block_glass", (glass + 1) % 3).apply(); if (getWidth() > 0) build(getWidth()); }
-                            else { layoutPrefs().edit().remove("conn_slots").remove("block_glass").apply(); if (getWidth() > 0) build(getWidth()); }
+                            if (which < BLOCK_SLOTS) pickBlockSlot(which, tiles);
+                            else if (which == BLOCK_SLOTS) { layoutPrefs().edit().putInt("block_glass", (glass + 1) % 3).apply(); if (getWidth() > 0) build(getWidth()); }
+                            else { layoutPrefs().edit().remove("conn_slots_v2").remove("block_glass").apply(); if (getWidth() > 0) build(getWidth()); }
                         }).setNegativeButton("Close", null).show();
             } catch (Throwable t) { Hook.log("block customizer: " + t); }
         }
@@ -1649,11 +1659,11 @@ final class Overlay {
                 for (Object t : tiles) { String sp = specOf(t); if (!specs.contains(sp)) { specs.add(sp); names.add(displayName(t)); } }
                 new Dlg(getContext()).setTitle("Choose tile")
                         .setItems(names.toArray(new String[0]), (dialog, which) -> {
-                            String[] cur = layoutPrefs().getString("conn_slots", "").split("\\|", -1);
-                            String[] next = new String[4];
-                            for (int i = 0; i < 4; i++) next[i] = i < cur.length ? cur[i] : "";
+                            String[] cur = layoutPrefs().getString("conn_slots_v2", "").split("\\|", -1);
+                            String[] next = new String[BLOCK_SLOTS];
+                            for (int i = 0; i < BLOCK_SLOTS; i++) next[i] = i < cur.length ? cur[i] : "";
                             next[slot] = specs.get(which);
-                            layoutPrefs().edit().putString("conn_slots", String.join("|", next)).apply();
+                            layoutPrefs().edit().putString("conn_slots_v2", String.join("|", next)).apply();
                             if (getWidth() > 0) build(getWidth());
                         }).setNegativeButton("Cancel", null).show();
             } catch (Throwable t) { Hook.log("pick block slot: " + t); }
@@ -1786,6 +1796,14 @@ final class Overlay {
             return out;
         }
 
+        static final int BLOCK_SLOTS = 7;
+
+        static int blockSlotAt(float x, float y, float w, float h) {
+            if (x < w / 2f) return y < h / 2f ? 0 : 2;
+            if (y < h / 2f) return 1;
+            return 3 + (x > w * 0.75f ? 1 : 0) + (y > h * 0.75f ? 2 : 0);
+        }
+
         static Object take(List<Object> pool, String... keys) {
             for (String k : keys)
                 for (int i = 0; i < pool.size(); i++)
@@ -1893,16 +1911,16 @@ final class Overlay {
                 gM = M; gBaseY = baseY; gStep = step; gRowH = rowH; gCell = cell; gGap = G;
                 int blockFill = new int[]{0x12FFFFFF, 0x20FFFFFF, 0x3CFFFFFF}[Math.max(0, Math.min(2, layoutPrefs().getInt("block_glass", 1)))];
 
-                String[] cs = layoutPrefs().getString("conn_slots", "").split("\\|", -1);
-                String[][] defaults = {{"airplane", "flight"}, {"cell", "mobile", "sim", "data"}, {"wifi", "wlan"}, {"bt", "bluetooth"}};
-                final Object[] q = new Object[4];
-                for (int i = 0; i < 4; i++) {
+                String[] cs = layoutPrefs().getString("conn_slots_v2", "").split("\\|", -1);
+                String[][] defaults = {{"airplane", "flight"}, {"quickshare", "quick_share", "share"}, {"wifi", "wlan"}, {"cell", "mobile", "sim", "data"}, {"bt", "bluetooth"}, {"hotspot", "tether"}, {"vpn"}};
+                final Object[] q = new Object[BLOCK_SLOTS];
+                for (int i = 0; i < BLOCK_SLOTS; i++) {
                     String want = i < cs.length ? cs[i] : "";
                     if (!want.isEmpty()) {
                         for (Object o : allTiles) if (specOf(o).equals(want)) { q[i] = o; pool.remove(o); break; }
                     } else q[i] = take(pool, defaults[i]);
                 }
-                for (int i = 0; i < 4; i++) if (q[i] == null) q[i] = any(pool);
+                for (int i = 0; i < 3; i++) if (q[i] == null) q[i] = any(pool);
                 connTiles.clear();
                 for (Object o : q) if (o != null) connTiles.add(o);
                 for (String k : new String[]{"hotspot", "tether", "nfc", "location"})
