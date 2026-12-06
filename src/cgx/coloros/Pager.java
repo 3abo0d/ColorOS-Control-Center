@@ -104,6 +104,7 @@ final class Pager extends FrameLayout {
             float offset = i - pos;
             float dist = Math.abs(offset);
             v.setTranslationY(offset * h);
+            v.setTranslationX(0f);
             float s = (1f - 0.025f * Math.min(1f, dist)) * sc;
             v.setPivotX(getWidth() * 0.5f);
             v.setPivotY(offset >= 0f ? 0f : h);
@@ -201,6 +202,53 @@ final class Pager extends FrameLayout {
             }
         }, new Runnable() {
             @Override public void run() { endBusy(); apply(); setLayers(false); }
+        });
+    }
+
+    /** v4.1.0: page switch from the right-hand bar. The new page flies out of the bar at (ox, oy), the old one recedes. */
+    void flyTo(int page, final float ox, final float oy) {
+        final int target = Math.max(0, Math.min(pages.size() - 1, page));
+        final int old = curPage();
+        if (target == old) return;
+        spring.cancel();
+        endBusy();
+        apply();
+        boost(this);
+        setLayers(true);
+        final View from = pages.get(old), to = pages.get(target);
+        busy = true;
+        pos = target;
+        for (View v : pages) v.setVisibility(INVISIBLE);
+        from.setVisibility(VISIBLE);
+        to.setVisibility(VISIBLE);
+        from.setTranslationY(0f);
+        to.setTranslationY(0f);
+        to.setCameraDistance(10000f * density);
+        from.setCameraDistance(10000f * density);
+        to.setAlpha(0f);
+        final float tk = Tilt.k();
+        final float w = Math.max(1, getWidth()), h = Math.max(1, getHeight());
+        notifyPage();
+        expSpring.start(0f, 0f, 1f, Motion.stiff() * 0.85f, Math.max(0.5f, Motion.ratio() - 0.08f), new SpringDriver.Update() {
+            @Override public void on(float t) {
+                float sc = 1f - 0.16f * scrub;
+                float c = Math.max(0f, Math.min(1f, t));
+                float s = (0.28f + 0.72f * t) * sc;
+                to.setPivotX(ox + (w / 2f - ox) * c);
+                to.setPivotY(oy + (h / 2f - oy) * c);
+                to.setScaleX(s); to.setScaleY(s);
+                to.setTranslationX((1f - t) * w * 0.08f);
+                to.setAlpha(Math.min(1f, t * 2.6f));
+                to.setRotationY((1f - t) * -16f * tk);
+                from.setPivotX(w / 2f); from.setPivotY(h / 2f);
+                float fs = (1f - 0.08f * c) * sc;
+                from.setScaleX(fs); from.setScaleY(fs);
+                from.setAlpha(Math.max(0f, 1f - c * 2.2f));
+                from.setTranslationX(-c * w * 0.07f);
+                from.setRotationY(c * 8f * tk);
+            }
+        }, new Runnable() {
+            @Override public void run() { endBusy(); apply(); setLayers(false); notifyPage(); }
         });
     }
 

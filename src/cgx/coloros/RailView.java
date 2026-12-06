@@ -50,7 +50,12 @@ final class RailView extends View {
         if (i == last) return;
         last = i;
         try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { }
-        pager.goTo(i, 0f);
+        if (Motion.railFly && pager.getWidth() > 0) {
+            int[] a = new int[2], b = new int[2];
+            getLocationInWindow(a);
+            pager.getLocationInWindow(b);
+            pager.flyTo(i, pager.getWidth(), a[1] - b[1] + fy);
+        } else pager.goTo(i, 0f);
     }
 
     private void animateMag(final float to) {

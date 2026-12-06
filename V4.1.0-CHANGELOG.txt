@@ -1,0 +1,21 @@
+ColorOS Control Center v4.1.0 - fly animations, depth zoom, bar fly-in
+
+Requested
+1. Background zoom: while any menu / sheet / page is open, the Control Center behind it zooms toward you (default 7 %,
+   Settings > Background zoom 0-15 %). The zoom pivots on the tile or touch point that opened the menu and settles back
+   when it closes.
+2. Fly in / fly out: tile menus fly out of the tile you held and fly back into it on close. Settings / Add sheets and any
+   other page fly out of the spot you touched (falls back to the bottom centre) and back again. Switch: Settings > Menus open
+   (Slide up = old behaviour).
+3. Page switch from the right-hand bar: dragging on the bar now makes the new page grow out of the bar at your finger while
+   the old one recedes and fades. Switch: Settings > Page switch from the bar (Vertical = old behaviour). Swiping pages with
+   a finger is unchanged.
+
+Extras
+- Glass glint: a soft specular streak sweeps across every menu / sheet as it lands (Settings > Glass glint).
+- Drag the title bar of any sheet down to close it: rubber band, velocity fling, and the background zooms back live as you drag.
+- Fly feel: Snappy / Smooth / Bouncy spring for all fly motion.
+- Sheets give a small haptic tick when they land.
+
+Not compiled or device-tested in the workspace. GitHub Actions is the first compile check.
+If the page tilt on the bar fly-in leans the wrong way, set Tilt angle to 0 or tell me and the sign gets flipped.

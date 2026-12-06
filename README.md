@@ -1,6 +1,10 @@
-# ColorOS Control Center — version 4.0.0 (version code 40)
+# ColorOS Control Center — version 4.1.0 (version code 41)
 
 LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. Application ID remains `cgx.coloros.cc`; LSPosed scope remains `com.android.systemui`.
+
+## v4.1.0 changes
+
+See V4.1.0-CHANGELOG.txt: background depth zoom, fly-in / fly-out menus and sheets, page fly-in from the bar, glass glint, drag-to-close sheets, fly feel presets.
 
 ## v3.3.0 changes
 
@@ -19,6 +23,6 @@ LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. Application I
 
 ## Build
 
-GitHub Actions uses Gradle 8.9 and Java 17. The workflow checks package `cgx.coloros.cc`, version code `40`, version name `4.0.0-tilt-blur`, and APK signing.
+GitHub Actions uses Gradle 8.9 and Java 17. The workflow checks package `cgx.coloros.cc`, version code `41`, version name `4.1.0-fly`, and APK signing.
 
 Device testing is still required for the live backdrop blur and animation feel on ColorOS 16.

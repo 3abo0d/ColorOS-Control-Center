@@ -479,6 +479,39 @@ final class Overlay {
         boolean editing;
         View page;
         Runnable pageClosed;
+
+        // ---- v4.1.0: background depth zoom + remembered touch origin for the fly-in
+        final SpringDriver bgSpring = new SpringDriver();
+        float bgT, bgPx = -1f, bgPy = -1f, lastTx = -1f, lastTy = -1f, pageOx = -1f, pageOy = -1f;
+
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { lastTx = e.getX(); lastTy = e.getY(); }
+            return super.dispatchTouchEvent(e);
+        }
+
+        void applyBg() {
+            Pager p = pager;
+            if (p == null) return;
+            float z = 1f + Motion.zoom * bgT;
+            p.setPivotX(bgPx >= 0f ? bgPx : getWidth() / 2f);
+            p.setPivotY(bgPy >= 0f ? bgPy : getHeight() / 2f);
+            p.setScaleX(z);
+            p.setScaleY(z);
+        }
+
+        void bgDirect(float t) {
+            bgSpring.cancel();
+            bgT = Math.max(0f, Math.min(1f, t));
+            applyBg();
+        }
+
+        /** The Control Center behind an open menu or page zooms in toward you; it settles back when the page closes. */
+        void zoomBg(boolean on) {
+            final float target = (on && Motion.zoom > 0.001f && animLevel() > 0) ? 1f : 0f;
+            bgSpring.start(bgT, 0f, target, Motion.stiff(), Math.max(0.8f, Motion.ratio()), new SpringDriver.Update() {
+                @Override public void on(float v) { bgT = v; applyBg(); }
+            }, new Runnable() { @Override public void run() { bgT = target; applyBg(); } });
+        }
         final List<TileBtn> extra = new ArrayList<>();
         final List<ConnCard> connCards = new ArrayList<>();
         View blockGroup;
@@ -521,6 +554,7 @@ final class Overlay {
 
         void dropPage() {
             page = null;
+            zoomBg(false);
             Runnable r = pageClosed;
             pageClosed = null;
             if (r != null) { try { r.run(); } catch (Throwable ignore) { } }
@@ -539,7 +573,10 @@ final class Overlay {
                 ((HoldMenu) p).animateOut(new Runnable() { @Override public void run() { removeView(p); } });
                 return;
             }
-            if (animLevel() > 0) {
+            if (animLevel() > 0 && Motion.fly) {
+                Motion.flyOut(p, pageOx >= 0f ? pageOx : getWidth() / 2f, pageOy >= 0f ? pageOy : getHeight() / 2f,
+                        new Runnable() { @Override public void run() { removeView(p); } });
+            } else if (animLevel() > 0) {
                 p.animate().alpha(0f).scaleX(0.95f).scaleY(0.95f).setDuration(170L)
                         .withEndAction(new Runnable() { @Override public void run() { removeView(p); } }).start();
             } else removeView(p);
@@ -558,8 +595,14 @@ final class Overlay {
             page = v;
             addView(v, new FrameLayout.LayoutParams(-1, -1));
             blurBehind(v, true);
-            if (v instanceof SheetView) { ((SheetView) v).animateIn(); return; }
+            float px = lastTx, py = lastTy;
+            if (v instanceof HoldMenu) { px = ((HoldMenu) v).originX(); py = ((HoldMenu) v).originY(); }
+            pageOx = px; pageOy = py;
+            if (bgT < 0.02f) { bgPx = px; bgPy = py; }
+            zoomBg(true);
+            if (v instanceof SheetView) { ((SheetView) v).setOrigin(px, py); ((SheetView) v).animateIn(); return; }
             if (v instanceof HoldMenu) { ((HoldMenu) v).animateIn(); return; }
+            if (animLevel() > 0 && Motion.fly) { Motion.flyIn(v, px >= 0f ? px : getWidth() / 2f, py >= 0f ? py : getHeight() / 2f); return; }
             if (animLevel() > 0) {
                 v.setAlpha(0f); v.setScaleX(0.92f); v.setScaleY(0.92f);
                 android.animation.ObjectAnimator fade = android.animation.ObjectAnimator.ofFloat(v, "alpha", 0f, 1f);
@@ -1486,6 +1529,12 @@ final class Overlay {
                 col.addView(Ui.segmented(c, "Edge refraction", new String[]{"Off", "Subtle", "Strong"}, pf.getInt("refraction", 1), i -> { pf.edit().putInt("refraction", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Corners", new String[]{"Round", "Squircle"}, pf.getInt("corner_style", 1), i -> { pf.edit().putInt("corner_style", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "iOS open animation", new String[]{"Off", "On"}, pf.getInt("open_anim", 1), i -> pf.edit().putInt("open_anim", i).apply()));
+                col.addView(Ui.header(c, "Fly animations"));
+                col.addView(Ui.segmented(c, "Menus open", new String[]{"Slide up", "Fly from touch"}, pf.getInt("fly_open", 1), i -> { pf.edit().putInt("fly_open", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.segmented(c, "Page switch from the bar", new String[]{"Vertical", "Fly in"}, pf.getInt("rail_fly", 1), i -> { pf.edit().putInt("rail_fly", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.segmented(c, "Fly feel", new String[]{"Snappy", "Smooth", "Bouncy"}, pf.getInt("feel", 1), i -> { pf.edit().putInt("feel", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom", 7), i -> { pf.edit().putInt("bg_zoom", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.segmented(c, "Glass glint", new String[]{"Off", "On"}, pf.getInt("glint", 1), i -> { pf.edit().putInt("glint", i).apply(); HoldMenu.load(pf); }));
                 col.addView(Ui.segmented(c, "Status bar strip", new String[]{"Off", "On"}, pf.getInt("status_strip", 1), i -> { pf.edit().putInt("status_strip", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Font (Custom = Download/cc-font.ttf)", new String[]{"Inter", "System", "Custom"}, pf.getInt("font_mode", 0), i -> { pf.edit().putInt("font_mode", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.seek(c, "Background blur (%)", 0, 100, pf.getInt("bg_blur", 60), i -> { pf.edit().putInt("bg_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
@@ -2033,6 +2082,7 @@ final class Overlay {
                 pg2.addPage(connPage);
                 pg2.addPage(msv);
                 pager = pg2;
+                applyBg();
                 pg2.locked = false;
                 addView(new BackdropBlur(c, layoutPrefs().getInt("bg_blur", 60)), new FrameLayout.LayoutParams(-1, -1));
                 addView(pg2, new FrameLayout.LayoutParams(-1, -1));

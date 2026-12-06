@@ -44,7 +44,7 @@ final class HoldMenu extends FrameLayout {
 
     static void load(android.content.SharedPreferences p) {
         try {
-            Tilt.load(p); tiltScale = Tilt.k(); Glassify.loadQuality(p);
+            Tilt.load(p); Motion.load(p); tiltScale = Tilt.k(); Glassify.loadQuality(p);
             springScale = new float[]{0.7f, 1f, 1.45f}[Math.max(0, Math.min(2, p.getInt("spring_lvl", 1)))];
             holdMs = new int[]{260, 400, 620}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
             Overlay.Glow.squircle = p.getInt("corner_lvl", 0) == 0;
@@ -498,6 +498,9 @@ final class HoldMenu extends FrameLayout {
         host.connCards.removeAll(cards);
     }
 
+    float originX() { return ox; }
+    float originY() { return oy; }
+
     void animateIn() {
         if (Tilt.haptic) { try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) { } }
         card.setCameraDistance(10000f * d);
@@ -505,27 +508,32 @@ final class HoldMenu extends FrameLayout {
         card.setPivotY(oy - cardTop);
         final float side = (ox - (cardLeft + card.getLayoutParams().width / 2f)) > 0 ? -1f : 1f;
         final float tk = Tilt.k();
+        // v4.1.0: the card flies out of the pressed tile (pivot = the tile) instead of just popping
+        final float s0 = Motion.fly ? 0.12f : 0.76f;
+        card.setScaleX(s0); card.setScaleY(s0); card.setAlpha(0f);
         card.setRotationX(-9f * tk);
         card.setRotationY(7f * side * tk);
-        spring.start(0f, 0f, 1f, 205f * springScale, 0.78f, new SpringDriver.Update() {
+        spring.start(0f, 0f, 1f, Motion.stiff() * springScale, Motion.ratio(), new SpringDriver.Update() {
             @Override public void on(float v) {
-                float s = 0.76f + 0.24f * v;
+                float s = s0 + (1f - s0) * v;
                 card.setScaleX(s); card.setScaleY(s);
-                card.setAlpha(Math.min(1f, v * 2.2f));
+                card.setAlpha(Math.max(0f, Math.min(1f, v * 3f)));
                 card.setRotationX((1f - v) * -9f * tk);
                 card.setRotationY((1f - v) * 7f * side * tk);
             }
         }, null);
+        Glint.play(card);
         setAlpha(0f);
         animate().alpha(1f).setDuration(150L).start();
     }
 
     void animateOut(final Runnable end) {
-        spring.start(1f, 0f, 0f, 380f, 0.9f, new SpringDriver.Update() {
+        final float s0 = Motion.fly ? 0.12f : 0.5f;
+        spring.start(1f, 0f, 0f, 340f, 0.92f, new SpringDriver.Update() {
             @Override public void on(float v) {
-                float s = 0.5f + 0.5f * Math.max(0f, v);
+                float s = s0 + (1f - s0) * Math.max(0f, v);
                 card.setScaleX(s); card.setScaleY(s);
-                card.setAlpha(Math.max(0f, Math.min(1f, v * 1.6f)));
+                card.setAlpha(Math.max(0f, Math.min(1f, v * 1.8f)));
                 card.setRotationX((1f - v) * -12f * Tilt.k());
             }
         }, end);
