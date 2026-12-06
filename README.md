@@ -1,4 +1,4 @@
-# ColorOS Control Center — version 3.3.0 (version code 33)
+# ColorOS Control Center — version 4.0.0 (version code 40)
 
 LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. Application ID remains `cgx.coloros.cc`; LSPosed scope remains `com.android.systemui`.
 
@@ -19,6 +19,6 @@ LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. Application I
 
 ## Build
 
-GitHub Actions uses Gradle 8.9 and Java 17. The workflow checks package `cgx.coloros.cc`, version code `33`, version name `3.3.0-motion-blur`, and APK signing.
+GitHub Actions uses Gradle 8.9 and Java 17. The workflow checks package `cgx.coloros.cc`, version code `40`, version name `4.0.0-tilt-blur`, and APK signing.
 
 Device testing is still required for the live backdrop blur and animation feel on ColorOS 16.

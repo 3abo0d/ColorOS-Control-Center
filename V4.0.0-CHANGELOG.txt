@@ -1,0 +1,12 @@
+ColorOS Control Center v4.0.0 (Part 1) - tilt and blur performance
+
+1. Row-by-row page reload removed. Pages and menus appear whole (RowReveal is now a no-op).
+2. One tilt angle everywhere (Settings > Tilt angle, 0-30 deg, default 12, with Reset). Tile menus, Settings,
+   Add tiles sheets, the connectivity expand, the pull-down and page switching all scale from it.
+3. Page switching tilts once per switch, only while the switch animation runs. Dragging and scrolling no longer tilt.
+4. Blur quality (Settings): Fast (default) lets tiles ride on the single full-screen backdrop blur;
+   Quality keeps per-tile blur but switches it off while pages move and restores it 140 ms after.
+   Sheet blur radius is capped in Fast mode.
+5. Settings / Add sheets no longer stagger rows on open, which removes a large part of the slow open.
+
+Not compiled or device-tested here. GitHub Actions is the first compile check.

@@ -5,6 +5,12 @@ import android.graphics.RuntimeShader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.view.View;
+import android.os.Handler;
+import android.os.Looper;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Iterator;
+import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Adds independently selectable backdrop blur and AGSL edge refraction. They are deliberately not stacked
@@ -13,6 +19,43 @@ import android.view.View;
 final class Glassify {
     static boolean blur = true;           // per-element backdrop blur
     static boolean lens = true;           // AGSL edge refraction (API 33+)
+    /** 0 = Fast: tiles ride on the one full-screen backdrop blur (looks the same, far cheaper). 1 = Quality: per-tile blur. */
+    static int quality = 0;
+
+    static void loadQuality(android.content.SharedPreferences p) {
+        try { quality = p.getInt("blur_quality", 0) == 1 ? 1 : 0; } catch (Throwable ignore) { }
+    }
+
+    static int sheetRadius() {
+        int bg = BackdropBlur.radiusPx;
+        return quality == 0 ? Math.min(64, Math.max(40, bg)) : Math.max(80, bg);
+    }
+
+    // ---- motion pulse: per-tile blur is switched off while pages move, then fades back in ----
+    private static final class Entry { final WeakReference<Drawable> d; final int radius; Entry(Drawable d, int r) { this.d = new WeakReference<>(d); radius = r; } }
+    private static final ArrayList<Entry> ENTRIES = new ArrayList<>();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static boolean moving;
+    private static final Runnable RESTORE = new Runnable() {
+        @Override public void run() { moving = false; setAll(false); }
+    };
+
+    /** Call from any per-frame motion; cheap and debounced. */
+    static void pulse() {
+        if (quality == 0 || ENTRIES.isEmpty()) return;
+        if (!moving) { moving = true; setAll(true); }
+        MAIN.removeCallbacks(RESTORE);
+        MAIN.postDelayed(RESTORE, 140L);
+    }
+
+    private static void setAll(boolean off) {
+        for (Iterator<Entry> it = ENTRIES.iterator(); it.hasNext(); ) {
+            Entry e = it.next();
+            Drawable d = e.d.get();
+            if (d == null) { it.remove(); continue; }
+            try { XposedHelpers.callMethod(d, "setBlurRadius", Integer.valueOf(off ? 0 : e.radius)); } catch (Throwable ignore) { }
+        }
+    }
 
     private static final String SRC =
             "uniform shader content;\n"
@@ -51,11 +94,13 @@ final class Glassify {
                 if (w <= 0 || h <= 0 || !view.isAttachedToWindow()) return;
                 float rad = radiusPx < 0 ? Math.min(w, h) / 2f : Math.min(radiusPx, Math.min(w, h) / 2f);
                 try {
-                    if (doBlur && blur && Overlay.Glow.realBlur && !Overlay.Glow.cheap && blurDrawable == null) {
-                        int blurRadius = Math.max(36, BackdropBlur.radiusPx);
+                    if (doBlur && blur && Overlay.Glow.realBlur && !Overlay.Glow.cheap && blurDrawable == null
+                            && (quality == 1 || BackdropBlur.radiusPx <= 0)) {
+                        int blurRadius = Math.min(90, Math.max(36, BackdropBlur.radiusPx));
                         Drawable bd = RealBlur.create(view, blurRadius, rad, 0x10000000);
                         if (bd != null) {
                             blurDrawable = bd;
+                            ENTRIES.add(new Entry(bd, blurRadius));
                             Drawable cur = view.getBackground();
                             view.setBackground(cur == null ? bd : new LayerDrawable(new Drawable[]{bd, cur}));
                         } else blurDrawable = new android.graphics.drawable.ColorDrawable(0); // don't retry

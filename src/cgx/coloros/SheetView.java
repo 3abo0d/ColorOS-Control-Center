@@ -81,7 +81,7 @@ final class SheetView extends FrameLayout {
         super.onAttachedToWindow();
         if (blurTried || !Overlay.Glow.realBlur) return;
         blurTried = true;
-        Drawable b = RealBlur.create(this, Math.max(BackdropBlur.radiusPx, 80), radius, 0x88101014);
+        Drawable b = RealBlur.create(this, Glassify.sheetRadius(), radius, 0x88101014);
         if (b != null) panel.setBackground(new LayerDrawable(new Drawable[]{b, new Overlay.GlassBg(0x18FFFFFF, radius)}));
     }
 
@@ -90,14 +90,11 @@ final class SheetView extends FrameLayout {
         spring.start(1f, 0f, 0f, 190f, 0.82f, new SpringDriver.Update() {
             @Override public void on(float v) {
                 panel.setTranslationY(v * from);
-                panel.setRotationX(7f * v);
+                panel.setRotationX(Tilt.deg * v);
                 float scale = 1f - 0.018f * v;
                 panel.setScaleX(scale); panel.setScaleY(scale);
             }
         }, null);
-        RowReveal.reveal(panel.getChildAt(0) instanceof android.view.ViewGroup
-                ? ((android.view.ViewGroup) panel.getChildAt(0)).getChildAt(1) : null,
-                getResources().getDisplayMetrics().density, 22L);
     }
 
     void animateOut(final Runnable end) {
@@ -106,7 +103,7 @@ final class SheetView extends FrameLayout {
         spring.start(from, 0f, 1f, 260f, 1.0f, new SpringDriver.Update() {
             @Override public void on(float v) {
                 panel.setTranslationY(v * to);
-                panel.setRotationX(7f * v);
+                panel.setRotationX(Tilt.deg * v);
                 float scale = 1f - 0.018f * v;
                 panel.setScaleX(scale); panel.setScaleY(scale);
             }

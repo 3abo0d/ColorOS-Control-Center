@@ -14,6 +14,7 @@ import java.util.List;
 final class Pager extends FrameLayout {
     final List<View> pages = new ArrayList<>();
     float pos, scrub;
+    private boolean tiltOn;
     boolean locked;
     Runnable onPage;
     private final SpringDriver spring = new SpringDriver(), scrubSpring = new SpringDriver(), expSpring = new SpringDriver();
@@ -75,10 +76,11 @@ final class Pager extends FrameLayout {
             // Do not fade the page to half-opacity while it is moving: that caused the visible
             // brightness/color jump and made glass details look as if they vanished mid-swipe.
             v.setAlpha(1f);
-            v.setRotationX(Math.max(-3.2f, Math.min(3.2f, -offset * 3.2f)));
+            v.setRotationX(tiltOn ? Math.max(-1f, Math.min(1f, -offset)) * Tilt.deg * 0.55f : 0f);
             v.setRotationY(0f);
             v.setVisibility(dist >= 1.06f ? INVISIBLE : VISIBLE);
         }
+        if (Math.abs(pos - Math.round(pos)) > 0.001f || scrub > 0.001f) Glassify.pulse();
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); apply(); }
@@ -107,15 +109,14 @@ final class Pager extends FrameLayout {
         endBusy();
         final int target = Math.max(0, Math.min(pages.size() - 1, page));
         if (Math.abs(pos - target) > 0.02f) {
-            if (target == 1) RowReveal.revealDeep(pages.get(target), density, 22L);
-            else if (target == 2 || target == 3) RowReveal.reveal(pages.get(target), density, 22L);
         }
         boost(this);
         setLayers(true);
+        tiltOn = Tilt.deg > 0.5f && Math.abs(pos - target) > 0.02f;
         spring.start(pos, velocityPagesPerSec, target, 170f, 0.82f, new SpringDriver.Update() {
             @Override public void on(float value) { pos = value; apply(); notifyPage(); }
         }, new Runnable() {
-            @Override public void run() { pos = target; apply(); notifyPage(); setLayers(false); }
+            @Override public void run() { tiltOn = false; pos = target; apply(); notifyPage(); setLayers(false); }
         });
     }
 
@@ -141,11 +142,10 @@ final class Pager extends FrameLayout {
         to.setScaleX(fromScale);
         to.setScaleY(fromScale);
         to.setAlpha(0f);
-        if (target == 2) RowReveal.reveal(to, density, 22L);
-        else if (target == 1) RowReveal.revealDeep(to, density, 22L);
-        to.setRotationX(-7f);
-        to.setRotationY((cx < getWidth() * 0.5f ? -1f : 1f) * 4f);
-        from.setRotationX(2.5f);
+        final float tk = Tilt.k();
+        to.setRotationX(-7f * tk);
+        to.setRotationY((cx < getWidth() * 0.5f ? -1f : 1f) * 4f * tk);
+        from.setRotationX(2.5f * tk);
         notifyPage();
         expSpring.start(0f, 0f, 1f, 150f, 0.76f, new SpringDriver.Update() {
             @Override public void on(float t) {
@@ -153,10 +153,10 @@ final class Pager extends FrameLayout {
                 to.setScaleX(s);
                 to.setScaleY(s);
                 to.setAlpha(Math.max(0f, Math.min(1f, t * 2.4f)));
-                to.setRotationX(-7f * (1f - t));
-                to.setRotationY((cx < getWidth() * 0.5f ? -1f : 1f) * 4f * (1f - t));
+                to.setRotationX(-7f * tk * (1f - t));
+                to.setRotationY((cx < getWidth() * 0.5f ? -1f : 1f) * 4f * tk * (1f - t));
                 from.setAlpha(Math.max(0f, 1f - t * 1.6f));
-                from.setRotationX(2.5f * (1f - t));
+                from.setRotationX(2.5f * tk * (1f - t));
                 float fs = 1f + 0.06f * Math.min(1f, t);
                 from.setScaleX(fs);
                 from.setScaleY(fs);

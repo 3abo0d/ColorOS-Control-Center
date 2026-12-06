@@ -44,7 +44,7 @@ final class HoldMenu extends FrameLayout {
 
     static void load(android.content.SharedPreferences p) {
         try {
-            tiltScale = new float[]{0f, 0.5f, 1f, 1.6f}[Math.max(0, Math.min(3, p.getInt("tilt_lvl", 2)))];
+            Tilt.load(p); tiltScale = Tilt.k(); Glassify.loadQuality(p);
             springScale = new float[]{0.7f, 1f, 1.45f}[Math.max(0, Math.min(2, p.getInt("spring_lvl", 1)))];
             holdMs = new int[]{260, 400, 620}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
             Overlay.Glow.squircle = p.getInt("corner_lvl", 0) == 0;
@@ -503,18 +503,18 @@ final class HoldMenu extends FrameLayout {
         card.setPivotX(ox - cardLeft);
         card.setPivotY(oy - cardTop);
         final float side = (ox - (cardLeft + card.getLayoutParams().width / 2f)) > 0 ? -1f : 1f;
-        card.setRotationX(-9f);
-        card.setRotationY(7f * side);
+        final float tk = Tilt.k();
+        card.setRotationX(-9f * tk);
+        card.setRotationY(7f * side * tk);
         spring.start(0f, 0f, 1f, 205f * springScale, 0.78f, new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = 0.76f + 0.24f * v;
                 card.setScaleX(s); card.setScaleY(s);
                 card.setAlpha(Math.min(1f, v * 2.2f));
-                card.setRotationX((1f - v) * -9f);
-                card.setRotationY((1f - v) * 7f * side);
+                card.setRotationX((1f - v) * -9f * tk);
+                card.setRotationY((1f - v) * 7f * side * tk);
             }
         }, null);
-        RowReveal.reveal(col, d, 22L);
         setAlpha(0f);
         animate().alpha(1f).setDuration(150L).start();
     }
@@ -525,7 +525,7 @@ final class HoldMenu extends FrameLayout {
                 float s = 0.5f + 0.5f * Math.max(0f, v);
                 card.setScaleX(s); card.setScaleY(s);
                 card.setAlpha(Math.max(0f, Math.min(1f, v * 1.6f)));
-                card.setRotationX((1f - v) * -12f);
+                card.setRotationX((1f - v) * -12f * Tilt.k());
             }
         }, end);
         animate().alpha(0f).setDuration(190L).start();

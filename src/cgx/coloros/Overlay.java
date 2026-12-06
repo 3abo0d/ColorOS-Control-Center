@@ -225,7 +225,7 @@ final class Overlay {
                 float open = Math.max(0f, Math.min(1f, candidate.getAlpha()));
                 setCameraDistance(12000f * getResources().getDisplayMetrics().density);
                 setPivotX(getWidth() / 2f); setPivotY(0f);
-                setRotationX((1f - open) * 16f);
+                setRotationX((1f - open) * 16f * Tilt.k());
             } catch (Throwable ignore) { }
             // NEVER mirror the native view's visibility: build() forces the natives INVISIBLE, and
             // copying that onto this overlay hid every tile. Alpha is mirrored only once the native
@@ -1459,7 +1459,10 @@ final class Overlay {
                 col.addView(Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
-                col.addView(Ui.segmented(c, "Tilt strength", new String[]{"Off", "Soft", "Normal", "Strong"}, pf.getInt("tilt_lvl", 2), i -> { pf.edit().putInt("tilt_lvl", i).apply(); HoldMenu.load(pf); }));
+                final LinearLayout colRef = col;
+                col.addView(Ui.seek(c, "Tilt angle (\u00b0)", 0, 30, pf.getInt("tilt_deg", Tilt.DEFAULT_DEG), i -> { pf.edit().putInt("tilt_deg", i).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
+                col.addView(Ui.button(c, "Reset tilt angle (12\u00b0)", () -> { pf.edit().putInt("tilt_deg", Tilt.DEFAULT_DEG).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
+                col.addView(Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Spring feel", new String[]{"Soft", "Normal", "Snappy"}, pf.getInt("spring_lvl", 1), i -> { pf.edit().putInt("spring_lvl", i).apply(); HoldMenu.load(pf); }));
                 col.addView(Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
                 col.addView(Ui.segmented(c, "Tile blur", new String[]{"Off", "On"}, pf.getInt("tile_blur", 1), i -> { pf.edit().putInt("tile_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
