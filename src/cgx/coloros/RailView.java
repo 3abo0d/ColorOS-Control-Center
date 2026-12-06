@@ -39,7 +39,7 @@ final class RailView extends View {
         for (int i = 0; i < names.length; i++) {
             float cy = pitch * (i + 0.5f);
             float dd = (cy - fy) / pitch;
-            float s = 1f + 1.25f * mag * (float) Math.exp(-dd * dd * 1.25);
+            float s = 1f + 1.9f * mag * (float) Math.exp(-dd * dd * 0.9);
             float size = base * s * (i == cur ? 1.1f : 1f);
             boolean hot = mag > 0.05f && i == near;
             Icons.draw(c, names[i], cx - (s - 1f) * base * 0.35f, cy, size, (i == cur || hot) ? Color.WHITE : 0x8CFFFFFF);

@@ -24,6 +24,7 @@ final class ConnCard extends FrameLayout {
         this.tile = tile;
         final float d = c.getResources().getDisplayMetrics().density;
         setBackground(new Overlay.GlassBg(0x1CFFFFFF, wide ? -1 : Math.round(34 * d)));
+        Glassify.apply(this, wide ? -1f : Math.round(34 * d));
         int dia = Math.round((wide ? 46 : 54) * d);
         FrameLayout disc = new FrameLayout(c);
         discBg = new Overlay.GlassBg(0x44FFFFFF, -1);

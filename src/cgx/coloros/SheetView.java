@@ -36,6 +36,7 @@ final class SheetView extends FrameLayout {
             @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius); }
         });
         panel.setBackground(new Overlay.GlassBg(0xF01C1C1E, radius));
+        Glassify.apply(panel, radius, false);
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         int pad = Math.round(20 * d);

@@ -220,6 +220,13 @@ final class Overlay {
             setScaleX(candidate.getScaleX());
             setScaleY(candidate.getScaleY());
             setRotation(candidate.getRotation());
+            try {
+                // iOS-style pull: the sheet hinges from the top edge and tilts toward you as it opens
+                float open = Math.max(0f, Math.min(1f, candidate.getAlpha()));
+                setCameraDistance(12000f * getResources().getDisplayMetrics().density);
+                setPivotX(getWidth() / 2f); setPivotY(0f);
+                setRotationX((1f - open) * 16f);
+            } catch (Throwable ignore) { }
             // NEVER mirror the native view's visibility: build() forces the natives INVISIBLE, and
             // copying that onto this overlay hid every tile. Alpha is mirrored only once the native
             // panel has been seen opaque, so a natively-transparent resting state can't blank us.
@@ -900,7 +907,7 @@ final class Overlay {
             TextView badge = new TextView(c);
             badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
             badge.setTypeface(Fonts.semi(c)); badge.setGravity(Gravity.CENTER);
-            badge.setBackground(new GlassBg(0xFF48484A, -1));
+            badge.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(badge, -1f);
             badge.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     savePos(freezeLayout(P));
@@ -914,7 +921,7 @@ final class Overlay {
 
             final int curPage = P == pd[1] ? 1 : 0;
             Icons.V mv = new Icons.V(c, curPage == 0 ? "chevron-down" : "chevron-up", Color.WHITE);
-            mv.setBackground(new GlassBg(0xFF48484A, -1));
+            mv.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(mv, -1f);
             mv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     savePos(freezeLayout(P));
@@ -1165,7 +1172,7 @@ final class Overlay {
                 TextView badge = new TextView(c);
                 badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
                 badge.setTypeface(Fonts.semi(c)); badge.setGravity(Gravity.CENTER);
-                badge.setBackground(new GlassBg(0xFF48484A, -1));
+                badge.setBackground(new GlassBg(0x70303036, -1)); Glassify.apply(badge, -1f);
                 g.addView(badge, new FrameLayout.LayoutParams(dp(c, 24), dp(c, 24)));
                 setupWidgetEdit(P, g, idx);
             }
@@ -1659,7 +1666,7 @@ final class Overlay {
             if (media != null) media.stop();
             restoreNativeVisibility();
             ready = false;
-            setTranslationX(0f); setTranslationY(0f); setScaleX(1f); setScaleY(1f); setRotation(0f); setAlpha(1f);
+            setTranslationX(0f); setTranslationY(0f); setScaleX(1f); setScaleY(1f); setRotation(0f); setRotationX(0f); setAlpha(1f);
         }
 
         @Override public void onVisibilityAggregated(boolean visible) {
@@ -1744,6 +1751,7 @@ final class Overlay {
                 Glow.level = layoutPrefs().getInt("glow_level", 2);
                 Glow.realBlur = layoutPrefs().getInt("real_blur", 1) == 1;
                 Glow.refraction = layoutPrefs().getInt("refraction", 1);
+                Glassify.blur = layoutPrefs().getInt("tile_blur", 1) != 0;
                 Glow.squircle = layoutPrefs().getInt("corner_style", 1) == 1;
                 Fonts.mode = layoutPrefs().getInt("font_mode", 0);
                 float d = c.getResources().getDisplayMetrics().density;
@@ -2024,6 +2032,7 @@ final class Overlay {
             this.tile = tile;
             bg = new GlassBg(0x0EFFFFFF, -1);
             setBackground(bg);
+            Glassify.apply(this, -1f);
             icon = new ImageView(c);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             int pad = Math.round(dia * 0.23f);
@@ -2189,6 +2198,7 @@ final class Overlay {
             super(c);
             this.isVol = isVol;
             setBackground(bg);
+            Glassify.apply(this, -1f);
             fill.setColor(0xEBFFFFFF);
             anim = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
             setContentDescription(isVol ? "Volume slider. Tap for expanded control" : "Brightness slider. Tap for expanded control");
@@ -2403,6 +2413,7 @@ final class Overlay {
         Media(Context c, int w, int h) {
             super(c);
             setBackground(new GlassBg(0x18FFFFFF, dp(c, 26)));
+            Glassify.apply(this, dp(c, 26));
             setClickable(true);
             setFocusable(true);
             setContentDescription("Open expanded music player");
@@ -3102,7 +3113,7 @@ final class Overlay {
     static final class GlassView extends View {
         final int fillC, radC;
         boolean blurTried = true;
-        GlassView(Context c, int fill, int radius) { super(c); fillC = fill; radC = radius; setBackground(new GlassBg(fill, radius)); }
+        GlassView(Context c, int fill, int radius) { super(c); fillC = fill; radC = radius; setBackground(new GlassBg(fill, radius)); Glassify.apply(this, radius); }
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();

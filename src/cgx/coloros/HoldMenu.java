@@ -134,7 +134,8 @@ final class HoldMenu extends FrameLayout {
         card.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), rad); }
         });
-        card.setBackground(new Overlay.GlassBg(0xE61C1C1E, rad));
+        card.setBackground(new Overlay.GlassBg(0xB81C1C1E, rad));
+        Glassify.apply(card, rad);
         card.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent e) { tilt(v, e, 3.5f); return false; }
         });
