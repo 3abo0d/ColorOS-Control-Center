@@ -41,6 +41,7 @@ final class BackdropBlur extends View {
         radiusPx = calc(pct);
         if (Overlay.Glow.realBlur) {
             if (radiusPx <= 0) return;
+            radiusPx = Math.min(radiusPx, 40); // live blur cost grows with the radius
             Drawable b = RealBlur.create(this, radiusPx, 0f, 0x22000000);
             if (b != null) { setBackground(b); Glassify.register(b, radiusPx, 0.4f); }
             return;

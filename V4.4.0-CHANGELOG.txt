@@ -1,0 +1,13 @@
+ColorOS Control Center v4.4.0 - performance
+
+- Live blur: only the one full-screen backdrop blur remains (radius capped at 40 px). Tiles, sheets, badges, glass
+  panels and the media card no longer create their own blur regions.
+- Tile blur is now "Tile frost": a static translucent layer.
+- Removed the live full-screen RenderEffect behind menus (Quality mode).
+- Add tiles: the sheet opens first, tile/app lookups and icons load on worker threads, rows are built as you scroll.
+- Settings: first rows are built at once, the rest after the sheet lands.
+- Menus no longer wait for the snapshot blur; it runs on a worker thread and fades in.
+- Background zoom uses a faster spring. Springs now keep real time when frames drop (they used to run in slow motion).
+- Sheets use a GPU layer while flying; the glint plays after landing.
+
+Not device-tested.

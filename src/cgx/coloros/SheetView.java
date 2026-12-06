@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.LayerDrawable;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -19,7 +18,6 @@ final class SheetView extends FrameLayout {
     final FrameLayout panel;
     final int radius;
     private final SpringDriver spring = new SpringDriver();
-    private boolean blurTried;
     private final float panelH, panelW;
     private int hostW, hostH, bottomM;
     private float oPx, oPy;
@@ -83,14 +81,6 @@ final class SheetView extends FrameLayout {
         return super.dispatchTouchEvent(e);
     }
 
-    @Override protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (blurTried || !Overlay.Glow.realBlur) return;
-        blurTried = true;
-        Drawable b = RealBlur.create(this, Glassify.sheetRadius(), radius, 0x88101014);
-        if (b != null) panel.setBackground(new LayerDrawable(new Drawable[]{b, new Overlay.GlassBg(0x18FFFFFF, radius)}));
-    }
-
     /** Where the sheet flies in from / back to (host coordinates). Negative = unknown, falls back to the bottom centre. */
     void setOrigin(float x, float y) {
         float left = (hostW - panelW) / 2f, top = hostH - bottomM - panelH;
@@ -150,7 +140,10 @@ final class SheetView extends FrameLayout {
         });
     }
 
+    private void layer(boolean on) { panel.setLayerType(on ? LAYER_TYPE_HARDWARE : LAYER_TYPE_NONE, null); }
+
     void animateIn() {
+        layer(true);
         if (!Motion.fly) {
             final float from = panel.getTranslationY();
             spring.start(1f, 0f, 0f, Motion.stiff() * 0.9f, Math.max(0.6f, Motion.ratio() + 0.02f), new SpringDriver.Update() {
@@ -160,7 +153,7 @@ final class SheetView extends FrameLayout {
                     float scale = 1f - 0.018f * v;
                     panel.setScaleX(scale); panel.setScaleY(scale);
                 }
-            }, new Runnable() { @Override public void run() { Glint.play(panel); } });
+            }, new Runnable() { @Override public void run() { layer(false); Glint.play(panel); } });
             return;
         }
         // v4.1.0: the sheet flies out of the spot you touched
@@ -181,13 +174,15 @@ final class SheetView extends FrameLayout {
         }, new Runnable() {
             @Override public void run() {
                 panel.setScaleX(1f); panel.setScaleY(1f); panel.setAlpha(1f); panel.setRotationX(0f); setScrim(1f);
+                layer(false);
+                Glint.play(panel);
                 if (Tilt.haptic) { try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { } }
             }
         });
-        Glint.play(panel);
     }
 
     void animateOut(final Runnable end) {
+        layer(true);
         if (Motion.fly && !dragged) {
             final float s0 = 0.12f;
             final float tilt = Math.min(Tilt.deg * 0.6f, 14f);

@@ -10,6 +10,8 @@ final class Motion {
     /** Closing is critically damped and fast (Samsung: response 0.30 s, damping 1.0). */
     static final float CLOSE_K = 439f, CLOSE_R = 1.0f;
     static int feel = 1;
+    /** Background zoom spring: critically damped, settles in roughly a quarter second. */
+    static final float ZOOM_K = 800f;
     static float zoom = 0.07f;
 
     private Motion() { }

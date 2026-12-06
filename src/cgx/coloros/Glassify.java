@@ -42,24 +42,6 @@ final class Glassify {
 
     static boolean isMoving() { return moving; }
 
-    /** Small always-on glass for edit badges: a tiny blur layer is cheap and keeps the "-" looking like real glass. */
-    static void badge(final View v) {
-        v.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            boolean done;
-            @Override public void onLayoutChange(View view, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                if (done || r <= l || b <= t || !view.isAttachedToWindow() || !Overlay.Glow.realBlur) return;
-                done = true;
-                try {
-                    Drawable bd = RealBlur.create(view, 40, Math.min(r - l, b - t) / 2f, 0x14FFFFFF);
-                    if (bd == null) return;
-                    Drawable cur = view.getBackground();
-                    view.setBackground(cur == null ? bd : new LayerDrawable(new Drawable[]{bd, cur}));
-                    ENTRIES.add(new Entry(bd, 40, 0f));
-                } catch (Throwable ignore) { }
-            }
-        });
-    }
-
     static void register(Drawable d, int radius, float motionFactor) { ENTRIES.add(new Entry(d, radius, motionFactor)); }
 
     /** Call from any per-frame motion; cheap and debounced. */
@@ -109,25 +91,19 @@ final class Glassify {
     /** Call once after a view is built; it finishes itself on first layout. Radius is in px, or -1 for a full pill. */
     static void apply(final View v, final float radiusPx, final boolean doBlur, final boolean doLens) {
         v.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            Drawable blurDrawable;
+            boolean frosted;
             RuntimeShader shader;
             @Override public void onLayoutChange(View view, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 int w = r - l, h = b - t;
                 if (w <= 0 || h <= 0 || !view.isAttachedToWindow()) return;
                 float rad = radiusPx < 0 ? Math.min(w, h) / 2f : Math.min(radiusPx, Math.min(w, h) / 2f);
-                try {
-                    if (doBlur && blur && Overlay.Glow.realBlur && !Overlay.Glow.cheap && blurDrawable == null
-                            && (quality == 1 || BackdropBlur.radiusPx <= 0)) {
-                        int blurRadius = Math.min(90, Math.max(36, BackdropBlur.radiusPx));
-                        Drawable bd = RealBlur.create(view, blurRadius, rad, 0x10000000);
-                        if (bd != null) {
-                            blurDrawable = bd;
-                            ENTRIES.add(new Entry(bd, blurRadius, 0f));
-                            Drawable cur = view.getBackground();
-                            view.setBackground(cur == null ? bd : new LayerDrawable(new Drawable[]{bd, cur}));
-                        } else blurDrawable = new android.graphics.drawable.ColorDrawable(0); // don't retry
-                    }
-                } catch (Throwable ignore) { }
+                // v4.4.0: no live blur per element. The backdrop is already blurred, so tiles only add a static frost.
+                if (doBlur && blur && !frosted) {
+                    frosted = true;
+                    Drawable frost = new Overlay.GlassBg(0x14FFFFFF, Math.round(rad));
+                    Drawable cur = view.getBackground();
+                    view.setBackground(cur == null ? frost : new LayerDrawable(new Drawable[]{frost, cur}));
+                }
                 try {
                     int lvl = Overlay.Glow.refraction;
                     float dens = view.getResources().getDisplayMetrics().density;

@@ -26,9 +26,9 @@ final class SpringDriver {
 
     private void step() {
         long now = System.nanoTime();
-        double dt = last == 0 ? 1.0 / 60 : Math.min(0.032, (now - last) / 1e9);
+        double dt = last == 0 ? 1.0 / 60 : Math.min(0.1, (now - last) / 1e9);
         last = now;
-        int sub = 4;
+        int sub = Math.max(4, (int) Math.ceil(dt / 0.004));
         double h = dt / sub;
         for (int i = 0; i < sub; i++) {
             double a = -k * (x - target) - c * v;

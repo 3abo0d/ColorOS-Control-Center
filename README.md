@@ -1,6 +1,10 @@
-# ColorOS Control Center — version 4.3.0 (version code 43)
+# ColorOS Control Center — version 4.4.0 (version code 44)
 
 LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. Application ID remains `cgx.coloros.cc`; LSPosed scope remains `com.android.systemui`.
+
+## v4.4.0 changes
+
+See V4.4.0-CHANGELOG.txt: performance fixes for blur, sheet opening and background zoom.
 
 ## v4.3.0 changes
 
@@ -31,6 +35,6 @@ See V4.1.0-CHANGELOG.txt: background depth zoom, fly-in / fly-out menus and shee
 
 ## Build
 
-GitHub Actions uses Gradle 8.9 and Java 17. The workflow checks package `cgx.coloros.cc`, version code `43`, version name `4.3.0-shot`, and APK signing.
+GitHub Actions uses Gradle 8.9 and Java 17. The workflow checks package `cgx.coloros.cc`, version code `44`, version name `4.4.0-perf`, and APK signing.
 
 Device testing is still required for the live backdrop blur and animation feel on ColorOS 16.

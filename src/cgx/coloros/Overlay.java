@@ -497,6 +497,7 @@ final class Overlay {
         }
 
         void applyBg() {
+            Glassify.pulse();
             float z = 1f + Motion.zoom * bgT;
             float cx = bgPx >= 0f ? bgPx : getWidth() / 2f, cy = bgPy >= 0f ? bgPy : getHeight() / 2f;
             Pager p = pager;
@@ -537,15 +538,19 @@ final class Overlay {
                 getLocationInWindow(loc);
                 final int lx = loc[0], ly = loc[1];
                 capturing = true;
-                main.postDelayed(go, 350L);
+                main.postDelayed(go, 120L);
                 android.view.PixelCopy.request(surf, null, bmp, new android.view.PixelCopy.OnPixelCopyFinishedListener() {
                     @Override public void onPixelCopyFinished(int result) {
                         if (fired[0]) return;
-                        if (result == android.view.PixelCopy.SUCCESS) {
-                            try { SnapBlur.blur(bmp, Motion.snapRadius()); showSnap(bmp, rw, rh, lx, ly); }
-                            catch (Throwable t) { Hook.log("snap blur: " + t); }
-                        } else Hook.log("snap copy result " + result);
                         go.run();
+                        if (result != android.view.PixelCopy.SUCCESS) { Hook.log("snap copy result " + result); return; }
+                        LazyRows.IO.execute(new Runnable() {
+                            @Override public void run() {
+                                try { SnapBlur.blur(bmp, Motion.snapRadius()); }
+                                catch (Throwable t) { Hook.log("snap blur: " + t); return; }
+                                main.post(new Runnable() { @Override public void run() { if (page != null) showSnap(bmp, rw, rh, lx, ly); } });
+                            }
+                        });
                     }
                 }, main);
             } catch (Throwable t) {
@@ -568,7 +573,7 @@ final class Overlay {
             addView(iv, indexOfChild(pager) + 1, lp);
             snap = iv;
             applyBg();
-            iv.animate().alpha(1f).setDuration(150L).withEndAction(new Runnable() {
+            iv.animate().alpha(1f).setDuration(100L).withEndAction(new Runnable() {
                 @Override public void run() { if (snap == iv && pager != null && page != null) pager.setVisibility(View.INVISIBLE); }
             }).start();
         }
@@ -593,7 +598,7 @@ final class Overlay {
         /** The Control Center behind an open menu or page zooms in toward you; it settles back when the page closes. */
         void zoomBg(boolean on) {
             final float target = (on && Motion.zoom > 0.001f && animLevel() > 0) ? 1f : 0f;
-            bgSpring.start(bgT, 0f, target, Motion.stiff(), Math.max(0.8f, Motion.ratio()), new SpringDriver.Update() {
+            bgSpring.start(bgT, 0f, target, Motion.ZOOM_K, 1f, new SpringDriver.Update() {
                 @Override public void on(float v) { bgT = v; applyBg(); }
             }, new Runnable() { @Override public void run() { bgT = target; applyBg(); } });
         }
@@ -671,7 +676,7 @@ final class Overlay {
         void blurBehind(View except, boolean on) {
             try {
                 if (android.os.Build.VERSION.SDK_INT < 31) return;
-                android.graphics.RenderEffect fx = (on && Glassify.quality == 1) ? android.graphics.RenderEffect.createBlurEffect(20f, 20f, android.graphics.Shader.TileMode.CLAMP) : null;
+                android.graphics.RenderEffect fx = null; // v4.4.0: a live full-screen blur here cost every frame
                 for (int i = 0; i < getChildCount(); i++) { View ch = getChildAt(i); if (ch != except && ch.getTag() == null) ch.setRenderEffect(fx); }
             } catch (Throwable ignore) { }
         }
@@ -1059,7 +1064,7 @@ final class Overlay {
             TextView badge = new TextView(c);
             badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
             badge.setTypeface(Fonts.semi(c)); badge.setGravity(Gravity.CENTER);
-            badge.setBackground(new GlassBg(0x47FFFFFF, -1)); Glassify.badge(badge);
+            badge.setBackground(new GlassBg(0x47FFFFFF, -1));
             badge.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     savePos(freezeLayout(P));
@@ -1317,19 +1322,19 @@ final class Overlay {
                 });
                 TextView rm = new TextView(c);
                 rm.setText("\u2212"); rm.setTextColor(Color.WHITE); rm.setTextSize(16); rm.setTypeface(Fonts.semi(c)); rm.setGravity(Gravity.CENTER);
-                rm.setBackground(new GlassBg(0x47FFFFFF, -1)); Glassify.badge(rm);
+                rm.setBackground(new GlassBg(0x47FFFFFF, -1));
                 rm.setOnClickListener(v -> { hidden.add(id); order.remove(id); saveConn(order, wide, hidden); });
                 f.addView(rm, lp(r[0] - dp(c, 4), r[1] - dp(c, 4), dp(c, 24), dp(c, 24)));
                 TextView rs = new TextView(c);
                 rs.setText(wd ? "\u21e5" : "\u2194"); rs.setTextColor(Color.WHITE); rs.setTextSize(13); rs.setTypeface(Fonts.semi(c)); rs.setGravity(Gravity.CENTER);
-                rs.setBackground(new GlassBg(0x47FFFFFF, -1)); Glassify.badge(rs);
+                rs.setBackground(new GlassBg(0x47FFFFFF, -1));
                 rs.setOnClickListener(v -> { wide.put(id, !wd); saveConn(order, wide, hidden); });
                 f.addView(rs, lp(r[0] + r[2] - dp(c, 20), r[1] - dp(c, 4), dp(c, 24), dp(c, 24)));
             }
             if (editing && !hidden.isEmpty()) {
                 TextView add = new TextView(c);
                 add.setText("+  Add (" + hidden.size() + ")"); add.setTextColor(Color.WHITE); add.setTextSize(15); add.setTypeface(Fonts.semi(c)); add.setGravity(Gravity.CENTER);
-                add.setBackground(new GlassBg(0x38FFFFFF, -1)); Glassify.badge(add);
+                add.setBackground(new GlassBg(0x38FFFFFF, -1));
                 add.setOnClickListener(v -> {
                     LinearLayout lc = new LinearLayout(c);
                     lc.setOrientation(LinearLayout.VERTICAL);
@@ -1426,7 +1431,7 @@ final class Overlay {
                 TextView badge = new TextView(c);
                 badge.setText("\u2212"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
                 badge.setTypeface(Fonts.semi(c)); badge.setGravity(Gravity.CENTER);
-                badge.setBackground(new GlassBg(0x47FFFFFF, -1)); Glassify.badge(badge);
+                badge.setBackground(new GlassBg(0x47FFFFFF, -1));
                 g.addView(badge, new FrameLayout.LayoutParams(dp(c, 24), dp(c, 24)));
                 setupWidgetEdit(P, g, idx);
             }
@@ -1459,12 +1464,17 @@ final class Overlay {
             FrameLayout pv = new FrameLayout(c);
             pv.setBackground(new GlassBg(0x1EFFFFFF, -1));
             if (spec.startsWith("custom(") && spec.indexOf('/') > 7) {
-                try {
-                    String pkg = spec.substring(7, spec.indexOf('/'));
-                    ImageView iv = new ImageView(c);
-                    iv.setImageDrawable(c.getPackageManager().getApplicationIcon(pkg));
-                    pv.addView(iv, new FrameLayout.LayoutParams(dp(c, 32), dp(c, 32), Gravity.CENTER));
-                } catch (Throwable ignore) { }
+                final String pkg = spec.substring(7, spec.indexOf('/'));
+                final ImageView iv = new ImageView(c);
+                pv.addView(iv, new FrameLayout.LayoutParams(dp(c, 32), dp(c, 32), Gravity.CENTER));
+                LazyRows.IO.execute(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            final Drawable icon = c.getPackageManager().getApplicationIcon(pkg);
+                            LazyRows.MAIN.post(new Runnable() { @Override public void run() { iv.setImageDrawable(icon); } });
+                        } catch (Throwable ignore) { }
+                    }
+                });
             }
             if (pv.getChildCount() == 0) {
                 String n = Icons.nameFor(spec + " " + name.toLowerCase(Locale.ROOT));
@@ -1506,50 +1516,54 @@ final class Overlay {
                 final List<Object> tiles = lastTiles;
                 final java.util.Set<String> vis = visibleSpecs(tiles);
                 final int addPage = pager != null && pager.curPage() == 3 ? 1 : 0;
-                LinearLayout col = new LinearLayout(c);
+                final LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
-                boolean any = false;
+                final List<Supplier<View>> items = new ArrayList<>();
                 java.util.Set<String> seen = new java.util.HashSet<>();
                 for (Object t : tiles) {
                     final String sp = specOf(t);
                     if (vis.contains(sp) || isStockFake(sp) || !seen.add(sp)) continue;
-                    if (!any) col.addView(Ui.header(c, "Removed from your layout"));
-                    any = true;
-                    col.addView(previewRow(sp, displayName(t), "Hidden", "Add", new Runnable() {
-                        @Override public void run() { vis.add(sp); setPageOf(sp, addPage); saveVisible(vis); }
-                    }));
+                    if (items.isEmpty()) items.add(() -> Ui.header(c, "Removed from your layout"));
+                    final String name = displayName(t);
+                    items.add(() -> previewRow(sp, name, "Hidden", "Add", () -> { vis.add(sp); setPageOf(sp, addPage); saveVisible(vis); }));
                 }
-                List<String[]> avail = availableSpecs();
-                if (!avail.isEmpty()) col.addView(Ui.header(c, "New tiles"));
-                for (final String[] a : avail) {
-                    any = true;
-                    col.addView(previewRow(a[0], a[1], a[0].startsWith("custom(") ? "App tile" : "System tile", "Add", new Runnable() {
-                        @Override public void run() {
-                            hostAdd(a[0]);
-                            vis.add(a[0]);
-                            setPageOf(a[0], addPage);
-                            saveVisible(vis);
-                            main.postDelayed(rebuildRun, 900L);
-                            main.postDelayed(rebuildRun, 2200L);
-                        }
-                    }));
-                }
-                List<String[]> apps = launchableApps();
-                if (!apps.isEmpty()) col.addView(Ui.header(c, "Apps (shortcut tiles)"));
-                for (final String[] a : apps) {
-                    any = true;
-                    col.addView(previewRow("custom(" + a[0] + "/app)", a[1], "Opens the app", "Add", new Runnable() {
-                        @Override public void run() { addAppTile(a[0], addPage); }
-                    }));
-                }
-                if (!any) {
-                    TextView none = new TextView(c);
-                    none.setText("Every tile your phone offers is already on your Control Center.");
-                    none.setTextColor(0xB3FFFFFF); none.setTextSize(15);
-                    none.setPadding(0, dp(c, 24), 0, dp(c, 24));
-                    col.addView(none);
-                }
+                final TextView loading = new TextView(c);
+                loading.setText("Loading\u2026");
+                loading.setTextColor(0xB3FFFFFF); loading.setTextSize(15);
+                loading.setPadding(0, dp(c, 24), 0, dp(c, 24));
+                col.addView(loading);
+                final java.util.Set<String> have = new java.util.HashSet<>();
+                for (Object t : readTiles()) have.add(specOf(t));
                 showPage(new SheetView(c, this, "Add tiles", col, 0.8f));
+                LazyRows.IO.execute(() -> {
+                    final List<String[]> avail = availableSpecs(have);
+                    final List<String[]> apps = launchableApps();
+                    // let the fly-in finish before building rows
+                    main.postDelayed(() -> {
+                        try {
+                            col.removeView(loading);
+                            if (!avail.isEmpty()) items.add(() -> Ui.header(c, "New tiles"));
+                            for (final String[] a : avail) {
+                                items.add(() -> previewRow(a[0], a[1], a[0].startsWith("custom(") ? "App tile" : "System tile", "Add", () -> {
+                                    hostAdd(a[0]);
+                                    vis.add(a[0]);
+                                    setPageOf(a[0], addPage);
+                                    saveVisible(vis);
+                                    main.postDelayed(rebuildRun, 900L);
+                                    main.postDelayed(rebuildRun, 2200L);
+                                }));
+                            }
+                            if (!apps.isEmpty()) items.add(() -> Ui.header(c, "Apps (shortcut tiles)"));
+                            for (final String[] a : apps) {
+                                items.add(() -> previewRow("custom(" + a[0] + "/app)", a[1], "Opens the app", "Add", () -> addAppTile(a[0], addPage)));
+                            }
+                            if (items.isEmpty()) {
+                                loading.setText("Every tile your phone offers is already on your Control Center.");
+                                col.addView(loading);
+                            } else LazyRows.onScroll(col, items, 12);
+                        } catch (Throwable t) { Hook.log("add sheet fill: " + t); }
+                    }, 300L);
+                });
             } catch (Throwable t) { Hook.log("add sheet: " + t); }
         }
 
@@ -1589,8 +1603,9 @@ final class Overlay {
                 final android.content.SharedPreferences pf = layoutPrefs();
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
-                col.addView(Ui.header(c, "Preset"));
-                col.addView(Ui.segmented(c, "Effects preset (Smooth = highest FPS)", new String[]{"Smooth", "Balanced", "Max glass"}, pf.getInt("preset", 1), i -> {
+                final List<Supplier<View>> items = new ArrayList<>();
+                items.add(() -> Ui.header(c, "Preset"));
+                items.add(() -> Ui.segmented(c, "Effects preset (Smooth = highest FPS)", new String[]{"Smooth", "Balanced", "Max glass"}, pf.getInt("preset", 1), i -> {
                     android.content.SharedPreferences.Editor ed = pf.edit().putInt("preset", i).putInt("real_blur", 0);
                     if (i == 0) ed.putInt("blur_quality", 0).putInt("tile_blur", 0).putInt("refraction", 0).putInt("bg_blur", 40);
                     else if (i == 1) ed.putInt("blur_quality", 0).putInt("tile_blur", 0).putInt("refraction", 1).putInt("bg_blur", 50);
@@ -1600,53 +1615,54 @@ final class Overlay {
                     Glassify.blur = pf.getInt("tile_blur", 1) != 0;
                     if (getWidth() > 0) build(getWidth());
                 }));
-                col.addView(Ui.segmented(c, "FPS counter", new String[]{"Off", "On"}, pf.getInt("fps_meter", 0), i -> { pf.edit().putInt("fps_meter", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "Tilt on page switch", new String[]{"Off", "On"}, pf.getInt("tilt_page", 1), i -> { pf.edit().putInt("tilt_page", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.segmented(c, "Haptic feedback", new String[]{"Off", "On"}, pf.getInt("haptics", 1), i -> { pf.edit().putInt("haptics", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.segmented(c, "Parallax (moves with your phone)", new String[]{"Off", "On"}, pf.getInt("parallax", 0), i -> { pf.edit().putInt("parallax", i).apply(); HoldMenu.load(pf); if (pager != null) pager.startPar(); }));
-                col.addView(Ui.segmented(c, "Auto performance (drops to Fast if laggy)", new String[]{"Off", "On"}, pf.getInt("auto_perf", 1), i -> { pf.edit().putInt("auto_perf", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.header(c, "Appearance"));
-                col.addView(Ui.segmented(c, "Active tile style", new String[]{"Colored icon", "Solid tile"}, pf.getInt("active_style", 0), i -> { pf.edit().putInt("active_style", i).apply(); refreshAll(); }));
-                col.addView(Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "Motion", new String[]{"Off", "Subtle", "Bouncy"}, pf.getInt("anim_level", 2), i -> pf.edit().putInt("anim_level", i).apply()));
-                col.addView(Ui.segmented(c, "Live blur (slow; snapshot blur is used when Off)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
+                items.add(() -> Ui.segmented(c, "FPS counter", new String[]{"Off", "On"}, pf.getInt("fps_meter", 0), i -> { pf.edit().putInt("fps_meter", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Tilt on page switch", new String[]{"Off", "On"}, pf.getInt("tilt_page", 1), i -> { pf.edit().putInt("tilt_page", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Haptic feedback", new String[]{"Off", "On"}, pf.getInt("haptics", 1), i -> { pf.edit().putInt("haptics", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Parallax (moves with your phone)", new String[]{"Off", "On"}, pf.getInt("parallax", 0), i -> { pf.edit().putInt("parallax", i).apply(); HoldMenu.load(pf); if (pager != null) pager.startPar(); }));
+                items.add(() -> Ui.segmented(c, "Auto performance (drops to Fast if laggy)", new String[]{"Off", "On"}, pf.getInt("auto_perf", 1), i -> { pf.edit().putInt("auto_perf", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.header(c, "Appearance"));
+                items.add(() -> Ui.segmented(c, "Active tile style", new String[]{"Colored icon", "Solid tile"}, pf.getInt("active_style", 0), i -> { pf.edit().putInt("active_style", i).apply(); refreshAll(); }));
+                items.add(() -> Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Motion", new String[]{"Off", "Subtle", "Bouncy"}, pf.getInt("anim_level", 2), i -> pf.edit().putInt("anim_level", i).apply()));
+                items.add(() -> Ui.segmented(c, "Live background blur (costs some FPS)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
                 final LinearLayout colRef = col;
-                col.addView(Ui.seek(c, "Tilt angle (\u00b0)", 0, 25, pf.getInt("tilt_deg", Tilt.DEFAULT_DEG), i -> { pf.edit().putInt("tilt_deg", i).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
-                col.addView(Ui.button(c, "Reset tilt angle (12\u00b0)", () -> { pf.edit().putInt("tilt_deg", Tilt.DEFAULT_DEG).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
-                col.addView(Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "Spring feel", new String[]{"Soft", "Normal", "Snappy"}, pf.getInt("spring_lvl", 1), i -> { pf.edit().putInt("spring_lvl", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.segmented(c, "Tile blur", new String[]{"Off", "On"}, pf.getInt("tile_blur", 1), i -> { pf.edit().putInt("tile_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "Corner style", new String[]{"Squircle", "Round"}, pf.getInt("corner_lvl", 0), i -> { pf.edit().putInt("corner_lvl", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "Edge refraction", new String[]{"Off", "Subtle", "Strong"}, pf.getInt("refraction", 1), i -> { pf.edit().putInt("refraction", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "Corners", new String[]{"Round", "Squircle"}, pf.getInt("corner_style", 1), i -> { pf.edit().putInt("corner_style", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "iOS open animation", new String[]{"Off", "On"}, pf.getInt("open_anim", 1), i -> pf.edit().putInt("open_anim", i).apply()));
-                col.addView(Ui.header(c, "Fly animations"));
-                col.addView(Ui.segmented(c, "Menus open", new String[]{"Slide up", "Fly from touch"}, pf.getInt("fly_open", 1), i -> { pf.edit().putInt("fly_open", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.segmented(c, "Page switch from the bar", new String[]{"Vertical", "Fly in"}, pf.getInt("rail_fly", 1), i -> { pf.edit().putInt("rail_fly", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.segmented(c, "Fly feel", new String[]{"Snappy", "Smooth", "Bouncy"}, pf.getInt("feel", 1), i -> { pf.edit().putInt("feel", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom", 7), i -> { pf.edit().putInt("bg_zoom", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.segmented(c, "Glass glint", new String[]{"Off", "On"}, pf.getInt("glint", 1), i -> { pf.edit().putInt("glint", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.segmented(c, "Blur behind menus (frozen snapshot, no lag)", new String[]{"Off", "On"}, pf.getInt("snap_on", 1), i -> { pf.edit().putInt("snap_on", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.seek(c, "Behind-menu blur (%)", 0, 100, pf.getInt("snap_blur", 50), i -> { pf.edit().putInt("snap_blur", i).apply(); HoldMenu.load(pf); }));
-                col.addView(Ui.segmented(c, "Status bar strip", new String[]{"Off", "On"}, pf.getInt("status_strip", 1), i -> { pf.edit().putInt("status_strip", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.segmented(c, "Font (Custom = Download/cc-font.ttf)", new String[]{"Inter", "System", "Custom"}, pf.getInt("font_mode", 0), i -> { pf.edit().putInt("font_mode", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.seek(c, "Background blur (%)", 0, 100, pf.getInt("bg_blur", 60), i -> { pf.edit().putInt("bg_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.header(c, "Layout"));
-                col.addView(Ui.seek(c, "Tile size (dp)", 56, 80, pf.getInt("tile_unit_dp", REF_TILE_UNIT_DP), i -> { pf.edit().putInt("tile_unit_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.seek(c, "Spacing (dp)", 8, 24, pf.getInt("tile_gap_dp", REF_TILE_GAP_DP), i -> { pf.edit().putInt("tile_gap_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                col.addView(Ui.button(c, "Reset layout", () -> {
+                items.add(() -> Ui.seek(c, "Tilt angle (\u00b0)", 0, 25, pf.getInt("tilt_deg", Tilt.DEFAULT_DEG), i -> { pf.edit().putInt("tilt_deg", i).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
+                items.add(() -> Ui.button(c, "Reset tilt angle (12\u00b0)", () -> { pf.edit().putInt("tilt_deg", Tilt.DEFAULT_DEG).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
+                items.add(() -> Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Spring feel", new String[]{"Soft", "Normal", "Snappy"}, pf.getInt("spring_lvl", 1), i -> { pf.edit().putInt("spring_lvl", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Tile frost (no FPS cost)", new String[]{"Off", "On"}, pf.getInt("tile_blur", 1), i -> { pf.edit().putInt("tile_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Corner style", new String[]{"Squircle", "Round"}, pf.getInt("corner_lvl", 0), i -> { pf.edit().putInt("corner_lvl", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Edge refraction", new String[]{"Off", "Subtle", "Strong"}, pf.getInt("refraction", 1), i -> { pf.edit().putInt("refraction", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Corners", new String[]{"Round", "Squircle"}, pf.getInt("corner_style", 1), i -> { pf.edit().putInt("corner_style", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "iOS open animation", new String[]{"Off", "On"}, pf.getInt("open_anim", 1), i -> pf.edit().putInt("open_anim", i).apply()));
+                items.add(() -> Ui.header(c, "Fly animations"));
+                items.add(() -> Ui.segmented(c, "Menus open", new String[]{"Slide up", "Fly from touch"}, pf.getInt("fly_open", 1), i -> { pf.edit().putInt("fly_open", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Page switch from the bar", new String[]{"Vertical", "Fly in"}, pf.getInt("rail_fly", 1), i -> { pf.edit().putInt("rail_fly", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Fly feel", new String[]{"Snappy", "Smooth", "Bouncy"}, pf.getInt("feel", 1), i -> { pf.edit().putInt("feel", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom", 7), i -> { pf.edit().putInt("bg_zoom", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Glass glint", new String[]{"Off", "On"}, pf.getInt("glint", 1), i -> { pf.edit().putInt("glint", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Blur behind menus (frozen snapshot, no lag)", new String[]{"Off", "On"}, pf.getInt("snap_on", 1), i -> { pf.edit().putInt("snap_on", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.seek(c, "Behind-menu blur (%)", 0, 100, pf.getInt("snap_blur", 50), i -> { pf.edit().putInt("snap_blur", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Status bar strip", new String[]{"Off", "On"}, pf.getInt("status_strip", 1), i -> { pf.edit().putInt("status_strip", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Font (Custom = Download/cc-font.ttf)", new String[]{"Inter", "System", "Custom"}, pf.getInt("font_mode", 0), i -> { pf.edit().putInt("font_mode", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.seek(c, "Background blur (%)", 0, 100, pf.getInt("bg_blur", 60), i -> { pf.edit().putInt("bg_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.header(c, "Layout"));
+                items.add(() -> Ui.seek(c, "Tile size (dp)", 56, 80, pf.getInt("tile_unit_dp", REF_TILE_UNIT_DP), i -> { pf.edit().putInt("tile_unit_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.seek(c, "Spacing (dp)", 8, 24, pf.getInt("tile_gap_dp", REF_TILE_GAP_DP), i -> { pf.edit().putInt("tile_gap_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.button(c, "Reset layout", () -> {
                     pf.edit().remove("tile_pos_v1").remove("tile_size_v2").remove(PREF_TILE_ORDER).remove("conn_slots_v2").apply();
                     if (getWidth() > 0) build(getWidth());
                 }));
-                col.addView(Ui.button(c, "Open Android settings", () -> {
+                items.add(() -> Ui.button(c, "Open Android settings", () -> {
                     try { c.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
                     catch (Throwable t) { Hook.log("settings: " + t); }
                 }));
                 showPage(new SheetView(c, this, "Control Center", col, 0.82f));
+                LazyRows.later(col, items, 9);
             } catch (Throwable t) { Hook.log("settings sheet: " + t); }
         }
 
@@ -1709,9 +1725,13 @@ final class Overlay {
 
         /** Tiles ColorOS offers but the user has not added yet: stock lists from SystemUI resources + apps with a TileService. */
         List<String[]> availableSpecs() {
-            java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
             java.util.Set<String> have = new java.util.HashSet<>();
             for (Object t : readTiles()) have.add(specOf(t));
+            return availableSpecs(have);
+        }
+
+        List<String[]> availableSpecs(java.util.Set<String> have) {
+            java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
             try {
                 Class<?> rs = Class.forName("com.android.systemui.R$string", false, cl);
                 for (java.lang.reflect.Field f : rs.getFields()) {
@@ -2915,18 +2935,6 @@ final class Overlay {
                     new int[]{0x483A4A65, 0x4029364B, 0x55171D29});
             fallback.setCornerRadius(Math.max(0, cornerPx));
             target.setBackground(fallback);
-            target.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-                boolean attempted;
-                @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                    if (attempted || r <= l || b <= t || !target.isAttachedToWindow()) return;
-                    attempted = true;
-                    if (!Overlay.Glow.realBlur) return;
-                    try {
-                        Drawable blur = RealBlur.create(target, Math.max(BackdropBlur.radiusPx, 76), cornerPx, 0x44202A3A);
-                        if (blur != null) target.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{blur, fallback}));
-                    } catch (Throwable t2) { Hook.log("media fallback blur: " + t2); }
-                }
-            });
         }
 
         void openPlayerApp() {
@@ -3502,16 +3510,7 @@ final class Overlay {
     /** Plain rounded glass panel. */
     static final class GlassView extends View {
         final int fillC, radC;
-        boolean blurTried = true;
         GlassView(Context c, int fill, int radius) { super(c); fillC = fill; radC = radius; setBackground(new GlassBg(fill, radius)); Glassify.apply(this, radius, false, true); }
-
-        @Override protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            if (blurTried || !Glow.realBlur) return;
-            blurTried = true;
-            android.graphics.drawable.Drawable b = RealBlur.create(this, 60, Math.max(0, radC), 0x22000000);
-            if (b != null) setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{b, new GlassBg(fillC, radC)}));
-        }
     }
 
     /** Translucent fill + iOS-style gradient rim. radius -1 = circle/capsule by shortest side, -2 = capsule. */
