@@ -1,0 +1,21 @@
+ColorOS Control Center v4.2.0 - frozen blur behind menus, reference spring timings
+
+Why: a live blur (BackgroundBlurDrawable) only blurs what is BEHIND the window. Tiles drawn in our own window were never
+blurred, so they showed sharp through every translucent menu. Blurring them live (RenderEffect) costs a full-screen pass
+every frame, which is what killed the fps.
+
+What the reference module (dev.flexy.controlcenter) does instead: capture the backdrop ONCE, blur it ONCE, and everything
+samples that image. We now do the same for modal menus:
+1. When a tile menu / connectivity menu / sheet is about to open, the window is copied once at 1/6 resolution (PixelCopy).
+2. The copy is box-blurred on the CPU (a few ms), shown as a static image over the page, and the live page underneath is
+   hidden. Nothing behind the menu is rendered live while it is open, so opening and animating the menu is cheaper than before.
+3. On close the page is shown again and the snapshot fades away.
+Settings: Blur behind menus (On/Off), Behind-menu blur (%). If the copy fails the menu opens exactly as in v4.1.0.
+
+Timings taken from the reference module (spring response / damping ratio, stiffness = (2 pi / response)^2):
+- open  : response 0.38 s, damping 0.82 -> Fly feel "Smooth" (stiffness 275, ratio 0.82)
+- close : response 0.30 s, damping 1.00 -> critically damped, no bounce (stiffness 439)
+- page  : response 0.45 s, damping 0.72 -> bar fly-in uses ~192 stiffness
+Snappy = response 0.30 / 0.88, Bouncy = response 0.46 / 0.62.
+
+Not compiled or device-tested in the workspace. GitHub Actions is the first compile check.

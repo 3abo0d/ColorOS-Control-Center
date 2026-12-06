@@ -5,7 +5,10 @@ import android.view.View;
 
 /** v4.1.0: shared settings and helpers for the fly-in / fly-out open and close motion. */
 final class Motion {
-    static boolean fly = true, railFly = true, glint = true;
+    static boolean fly = true, railFly = true, glint = true, snap = true;
+    static int snapPct = 50;
+    /** Closing is critically damped and fast (Samsung: response 0.30 s, damping 1.0). */
+    static final float CLOSE_K = 439f, CLOSE_R = 1.0f;
     static int feel = 1;
     static float zoom = 0.07f;
 
@@ -16,14 +19,22 @@ final class Motion {
             fly = p.getInt("fly_open", 1) == 1;
             railFly = p.getInt("rail_fly", 1) == 1;
             glint = p.getInt("glint", 1) == 1;
+            snap = p.getInt("snap_on", 1) == 1;
+            snapPct = Math.max(0, Math.min(100, p.getInt("snap_blur", 50)));
             feel = Math.max(0, Math.min(2, p.getInt("feel", 1)));
             zoom = Math.max(0, Math.min(15, p.getInt("bg_zoom", 7))) / 100f;
         } catch (Throwable ignore) { }
     }
 
-    /** Snappy / Smooth / Bouncy. */
-    static float stiff() { return feel == 0 ? 300f : feel == 2 ? 165f : 215f; }
-    static float ratio() { return feel == 0 ? 0.92f : feel == 2 ? 0.62f : 0.80f; }
+    /**
+     * Snappy / Smooth / Bouncy. Smooth = the reference module's panel-open spring (response 0.38 s, damping 0.82);
+     * stiffness = (2 pi / response)^2.
+     */
+    static float stiff() { return feel == 0 ? 440f : feel == 2 ? 187f : 275f; }
+    static float ratio() { return feel == 0 ? 0.88f : feel == 2 ? 0.62f : 0.82f; }
+
+    /** Blur radius for the 1/6-scale snapshot. */
+    static int snapRadius() { return 1 + Math.round(snapPct / 100f * 5f); }
 
     /** A full-size view grows out of (px, py) with a slight overshoot. */
     static void flyIn(final View v, float px, float py) {
@@ -43,7 +54,7 @@ final class Motion {
     static void flyOut(final View v, float px, float py, Runnable end) {
         final float s0 = 0.15f;
         v.setPivotX(px); v.setPivotY(py);
-        new SpringDriver().start(1f, 0f, 0f, 330f, 0.95f, new SpringDriver.Update() {
+        new SpringDriver().start(1f, 0f, 0f, CLOSE_K, CLOSE_R, new SpringDriver.Update() {
             @Override public void on(float t) {
                 float s = s0 + (1f - s0) * Math.max(0f, t);
                 v.setScaleX(s); v.setScaleY(s);

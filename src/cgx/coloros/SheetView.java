@@ -191,7 +191,7 @@ final class SheetView extends FrameLayout {
         if (Motion.fly && !dragged) {
             final float s0 = 0.12f;
             final float tilt = Math.min(Tilt.deg * 0.6f, 14f);
-            spring.start(1f, 0f, 0f, 330f, 0.95f, new SpringDriver.Update() {
+            spring.start(1f, 0f, 0f, Motion.CLOSE_K, Motion.CLOSE_R, new SpringDriver.Update() {
                 @Override public void on(float v) {
                     float s = s0 + (1f - s0) * Math.max(0f, v);
                     panel.setScaleX(s); panel.setScaleY(s);

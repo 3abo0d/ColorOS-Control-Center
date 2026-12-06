@@ -229,7 +229,7 @@ final class Pager extends FrameLayout {
         final float tk = Tilt.k();
         final float w = Math.max(1, getWidth()), h = Math.max(1, getHeight());
         notifyPage();
-        expSpring.start(0f, 0f, 1f, Motion.stiff() * 0.85f, Math.max(0.5f, Motion.ratio() - 0.08f), new SpringDriver.Update() {
+        expSpring.start(0f, 0f, 1f, Motion.stiff() * 0.7f, Math.max(0.5f, Motion.ratio() - 0.08f), new SpringDriver.Update() {
             @Override public void on(float t) {
                 float sc = 1f - 0.16f * scrub;
                 float c = Math.max(0f, Math.min(1f, t));

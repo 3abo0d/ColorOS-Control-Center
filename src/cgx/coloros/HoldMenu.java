@@ -529,7 +529,7 @@ final class HoldMenu extends FrameLayout {
 
     void animateOut(final Runnable end) {
         final float s0 = Motion.fly ? 0.12f : 0.5f;
-        spring.start(1f, 0f, 0f, 340f, 0.92f, new SpringDriver.Update() {
+        spring.start(1f, 0f, 0f, Motion.CLOSE_K, Motion.CLOSE_R, new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = s0 + (1f - s0) * Math.max(0f, v);
                 card.setScaleX(s); card.setScaleY(s);

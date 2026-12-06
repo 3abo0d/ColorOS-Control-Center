@@ -490,13 +490,89 @@ final class Overlay {
         }
 
         void applyBg() {
-            Pager p = pager;
-            if (p == null) return;
             float z = 1f + Motion.zoom * bgT;
-            p.setPivotX(bgPx >= 0f ? bgPx : getWidth() / 2f);
-            p.setPivotY(bgPy >= 0f ? bgPy : getHeight() / 2f);
-            p.setScaleX(z);
-            p.setScaleY(z);
+            float cx = bgPx >= 0f ? bgPx : getWidth() / 2f, cy = bgPy >= 0f ? bgPy : getHeight() / 2f;
+            Pager p = pager;
+            if (p != null) { p.setPivotX(cx); p.setPivotY(cy); p.setScaleX(z); p.setScaleY(z); }
+            ImageView sn = snap;
+            if (sn != null) { sn.setPivotX(cx + snapOx); sn.setPivotY(cy + snapOy); sn.setScaleX(z); sn.setScaleY(z); }
+        }
+
+        // ---- v4.2.0: frozen, blurred snapshot of everything behind a menu (one copy + one tiny blur, then static).
+        // The reference module does the same thing: capture once, blur once, sample the image. No live blur per frame.
+        ImageView snap;
+        int snapOx, snapOy;
+        boolean capturing, replacing;
+
+        void captureThen(final Runnable then) {
+            if (capturing) return;
+            if (!Motion.snap || snap != null || pager == null || getWidth() <= 0 || android.os.Build.VERSION.SDK_INT < 31) { then.run(); return; }
+            final boolean[] fired = {false};
+            final Runnable go = new Runnable() {
+                @Override public void run() {
+                    if (fired[0]) return;
+                    fired[0] = true;
+                    capturing = false;
+                    main.removeCallbacks(this);
+                    if (isAttachedToWindow()) then.run();
+                }
+            };
+            try {
+                Object vri = XposedHelpers.callMethod(this, "getViewRootImpl");
+                android.view.Surface surf = vri == null ? null : (android.view.Surface) XposedHelpers.getObjectField(vri, "mSurface");
+                View rv = getRootView();
+                if (surf == null || !surf.isValid() || rv.getWidth() <= 0 || rv.getHeight() <= 0) { then.run(); return; }
+                final int rw = rv.getWidth(), rh = rv.getHeight();
+                final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(Math.max(8, rw / 6), Math.max(8, rh / 6), android.graphics.Bitmap.Config.ARGB_8888);
+                int[] loc = new int[2];
+                getLocationInWindow(loc);
+                final int lx = loc[0], ly = loc[1];
+                capturing = true;
+                main.postDelayed(go, 350L);
+                android.view.PixelCopy.request(surf, null, bmp, new android.view.PixelCopy.OnPixelCopyFinishedListener() {
+                    @Override public void onPixelCopyFinished(int result) {
+                        if (fired[0]) return;
+                        if (result == android.view.PixelCopy.SUCCESS) {
+                            try { SnapBlur.blur(bmp, Motion.snapRadius()); showSnap(bmp, rw, rh, lx, ly); }
+                            catch (Throwable t) { Hook.log("snap blur: " + t); }
+                        } else Hook.log("snap copy result " + result);
+                        go.run();
+                    }
+                }, main);
+            } catch (Throwable t) {
+                capturing = false;
+                Hook.log("snapshot: " + t);
+                if (!fired[0]) { fired[0] = true; then.run(); }
+            }
+        }
+
+        void showSnap(android.graphics.Bitmap blurred, int rw, int rh, int lx, int ly) {
+            if (snap != null || pager == null) return;
+            final ImageView iv = new ImageView(getContext());
+            iv.setScaleType(ImageView.ScaleType.FIT_XY);
+            iv.setImageBitmap(blurred);
+            iv.setTag("snap");
+            iv.setAlpha(0f);
+            snapOx = lx; snapOy = ly;
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(rw, rh, Gravity.TOP | Gravity.START);
+            lp.leftMargin = -lx; lp.topMargin = -ly;
+            addView(iv, indexOfChild(pager) + 1, lp);
+            snap = iv;
+            applyBg();
+            iv.animate().alpha(1f).setDuration(150L).withEndAction(new Runnable() {
+                @Override public void run() { if (snap == iv && pager != null && page != null) pager.setVisibility(View.INVISIBLE); }
+            }).start();
+        }
+
+        void hideSnap() {
+            final ImageView sv = snap;
+            if (sv == null) return;
+            snap = null;
+            if (pager != null) pager.setVisibility(View.VISIBLE);
+            sv.animate().cancel();
+            sv.animate().alpha(0f).setDuration(170L).withEndAction(new Runnable() {
+                @Override public void run() { try { removeView(sv); } catch (Throwable ignore) { } }
+            }).start();
         }
 
         void bgDirect(float t) {
@@ -555,6 +631,7 @@ final class Overlay {
         void dropPage() {
             page = null;
             zoomBg(false);
+            if (!replacing) hideSnap();
             Runnable r = pageClosed;
             pageClosed = null;
             if (r != null) { try { r.run(); } catch (Throwable ignore) { } }
@@ -590,8 +667,17 @@ final class Overlay {
             } catch (Throwable ignore) { }
         }
 
-        void showPage(View v) {
+        void showPage(final View v) {
+            if ((v instanceof HoldMenu || v instanceof SheetView) && page == null && snap == null && Motion.snap) {
+                if (capturing) return;
+                captureThen(new Runnable() { @Override public void run() { showPageNow(v); } });
+            } else showPageNow(v);
+        }
+
+        void showPageNow(View v) {
+            replacing = page != null;
             closePage();
+            replacing = false;
             page = v;
             addView(v, new FrameLayout.LayoutParams(-1, -1));
             blurBehind(v, true);
@@ -1535,6 +1621,8 @@ final class Overlay {
                 col.addView(Ui.segmented(c, "Fly feel", new String[]{"Snappy", "Smooth", "Bouncy"}, pf.getInt("feel", 1), i -> { pf.edit().putInt("feel", i).apply(); HoldMenu.load(pf); }));
                 col.addView(Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom", 7), i -> { pf.edit().putInt("bg_zoom", i).apply(); HoldMenu.load(pf); }));
                 col.addView(Ui.segmented(c, "Glass glint", new String[]{"Off", "On"}, pf.getInt("glint", 1), i -> { pf.edit().putInt("glint", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.segmented(c, "Blur behind menus (frozen snapshot, no lag)", new String[]{"Off", "On"}, pf.getInt("snap_on", 1), i -> { pf.edit().putInt("snap_on", i).apply(); HoldMenu.load(pf); }));
+                col.addView(Ui.seek(c, "Behind-menu blur (%)", 0, 100, pf.getInt("snap_blur", 50), i -> { pf.edit().putInt("snap_blur", i).apply(); HoldMenu.load(pf); }));
                 col.addView(Ui.segmented(c, "Status bar strip", new String[]{"Off", "On"}, pf.getInt("status_strip", 1), i -> { pf.edit().putInt("status_strip", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.segmented(c, "Font (Custom = Download/cc-font.ttf)", new String[]{"Inter", "System", "Custom"}, pf.getInt("font_mode", 0), i -> { pf.edit().putInt("font_mode", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 col.addView(Ui.seek(c, "Background blur (%)", 0, 100, pf.getInt("bg_blur", 60), i -> { pf.edit().putInt("bg_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
@@ -1941,6 +2029,7 @@ final class Overlay {
                 final View keepSheet = page instanceof SheetView ? page : null;
                 setListening(false);
                 builtW = w;
+                snap = null; capturing = false;
                 removeAllViews();
                 btns.clear();
                 extra.clear();
