@@ -2959,7 +2959,7 @@ final class Overlay {
         void prepareExpandedBackdrop(final ImageView target, final int cornerPx) {
             final android.graphics.drawable.GradientDrawable fallback = new android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                    new int[]{0x483A4A65, 0x4029364B, 0x55171D29});
+                    new int[]{0x14FFFFFF, 0x08FFFFFF, 0x00000000});
             fallback.setCornerRadius(Math.max(0, cornerPx));
             target.setBackground(fallback);
         }
@@ -3199,9 +3199,7 @@ final class Overlay {
                 int pad = Math.round((full ? 34 : 20) * d);
                 final int sr = full ? 0 : Math.round(34 * d);
                 final CardShell shell = new CardShell(c);
-                shell.setBackground(new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                        new int[]{0xFF303746, 0xFF202936, 0xFF171B23}));
+                shell.setBackground(new GlassBg(0xB81C1C1E, sr));
                 shell.fill = full;
                 if (full) {
                     shell.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xB32C2C5A, 0xB31A3A5C, 0xB31C1C1E}));
@@ -3218,7 +3216,7 @@ final class Overlay {
                 prepareExpandedBackdrop(expandedBg, sr);
                 shell.addView(expandedBg, new FrameLayout.LayoutParams(-1, -1));
                 View scrim = new View(c);
-                scrim.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x26000000, 0x66000000}));
+                scrim.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, full ? new int[]{0x26000000, 0x66000000} : new int[]{0x00000000, 0x00000000}));
                 shell.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
                 LinearLayout card = new LinearLayout(c);
                 card.setOrientation(LinearLayout.VERTICAL);

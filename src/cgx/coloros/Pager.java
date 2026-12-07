@@ -223,8 +223,8 @@ final class Pager extends FrameLayout {
         to.setVisibility(VISIBLE);
         from.setTranslationY(0f);
         to.setTranslationY(0f);
-        to.setCameraDistance(3200f * density);
-        from.setCameraDistance(3200f * density);
+        to.setCameraDistance(10000f * density);
+        from.setCameraDistance(10000f * density);
         to.setAlpha(0f);
         final float tk = Tilt.k();
         final float w = Math.max(1, getWidth()), h = Math.max(1, getHeight());
@@ -239,14 +239,13 @@ final class Pager extends FrameLayout {
                 to.setScaleX(s); to.setScaleY(s);
                 to.setTranslationX((1f - t) * w * 0.08f);
                 to.setAlpha(Math.min(1f, t * 2.6f));
-                to.setRotationY((1f - t) * -34f * tk);
-                to.setRotationX((1f - t) * (0.5f - oy / h) * 28f * tk);
+                to.setRotationY((1f - t) * -16f * tk);
                 from.setPivotX(w / 2f); from.setPivotY(h / 2f);
                 float fs = (1f - 0.08f * c) * sc;
                 from.setScaleX(fs); from.setScaleY(fs);
                 from.setAlpha(Math.max(0f, 1f - c * 2.2f));
                 from.setTranslationX(-c * w * 0.07f);
-                from.setRotationY(c * 14f * tk);
+                from.setRotationY(c * 8f * tk);
             }
         }, new Runnable() {
             @Override public void run() { endBusy(); apply(); setLayers(false); notifyPage(); }
