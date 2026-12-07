@@ -46,10 +46,20 @@ final class RailView extends View {
         }
     }
 
+    private void buzz() {
+        if (!Tilt.haptic) return;
+        try {
+            android.os.Vibrator vb = (android.os.Vibrator) getContext().getSystemService(android.content.Context.VIBRATOR_SERVICE);
+            vb.vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_CLICK));
+        } catch (Throwable t) {
+            try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { }
+        }
+    }
+
     private void select(int i) {
         if (i == last) return;
         last = i;
-        try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { }
+        buzz();
         if (Motion.railFly && pager.getWidth() > 0) {
             int[] a = new int[2], b = new int[2];
             getLocationInWindow(a);

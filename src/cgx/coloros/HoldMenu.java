@@ -40,13 +40,13 @@ final class HoldMenu extends FrameLayout {
     private boolean conn;
 
     static float tiltScale = 1f, springScale = 1f;
-    static int holdMs = 400;
+    static int holdMs = 250;
 
     static void load(android.content.SharedPreferences p) {
         try {
             Tilt.load(p); Motion.load(p); tiltScale = Tilt.k(); Glassify.loadQuality(p);
             springScale = new float[]{0.7f, 1f, 1.45f}[Math.max(0, Math.min(2, p.getInt("spring_lvl", 1)))];
-            holdMs = new int[]{260, 400, 620}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
+            holdMs = new int[]{160, 250, 420}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
             Overlay.Glow.squircle = p.getInt("corner_lvl", 0) == 0;
         } catch (Throwable ignore) { }
     }
@@ -513,6 +513,7 @@ final class HoldMenu extends FrameLayout {
         card.setScaleX(s0); card.setScaleY(s0); card.setAlpha(0f);
         card.setRotationX(-9f * tk);
         card.setRotationY(7f * side * tk);
+        card.setLayerType(LAYER_TYPE_HARDWARE, null);
         spring.start(0f, 0f, 1f, Motion.stiff() * springScale, Motion.ratio(), new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = s0 + (1f - s0) * v;
@@ -521,14 +522,13 @@ final class HoldMenu extends FrameLayout {
                 card.setRotationX((1f - v) * -9f * tk);
                 card.setRotationY((1f - v) * 7f * side * tk);
             }
-        }, null);
-        Glint.play(card);
-        setAlpha(0f);
-        animate().alpha(1f).setDuration(150L).start();
+        }, new Runnable() { @Override public void run() { card.setLayerType(LAYER_TYPE_NONE, null); Glint.play(card); } });
+        fadeScrim(0, 255, 150L);
     }
 
     void animateOut(final Runnable end) {
         final float s0 = Motion.fly ? 0.12f : 0.5f;
+        card.setLayerType(LAYER_TYPE_HARDWARE, null);
         spring.start(1f, 0f, 0f, Motion.CLOSE_K, Motion.CLOSE_R, new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = s0 + (1f - s0) * Math.max(0f, v);
@@ -537,6 +537,15 @@ final class HoldMenu extends FrameLayout {
                 card.setRotationX((1f - v) * -12f * Tilt.k());
             }
         }, end);
-        animate().alpha(0f).setDuration(190L).start();
+        fadeScrim(255, 0, 190L);
+    }
+
+    private void fadeScrim(int from, int to, long ms) {
+        final Drawable bg = getBackground();
+        if (bg == null) return;
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofInt(from, to);
+        a.setDuration(ms);
+        a.addUpdateListener(x -> bg.setAlpha((Integer) x.getAnimatedValue()));
+        a.start();
     }
 }

@@ -43,19 +43,21 @@ final class Motion {
         final float s0 = 0.15f;
         v.setPivotX(px); v.setPivotY(py);
         v.setScaleX(s0); v.setScaleY(s0); v.setAlpha(0f);
+        v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         new SpringDriver().start(0f, 0f, 1f, stiff(), ratio(), new SpringDriver.Update() {
             @Override public void on(float t) {
                 float s = s0 + (1f - s0) * t;
                 v.setScaleX(s); v.setScaleY(s);
                 v.setAlpha(Math.max(0f, Math.min(1f, t * 3f)));
             }
-        }, new Runnable() { @Override public void run() { v.setScaleX(1f); v.setScaleY(1f); v.setAlpha(1f); } });
+        }, new Runnable() { @Override public void run() { v.setScaleX(1f); v.setScaleY(1f); v.setAlpha(1f); v.setLayerType(View.LAYER_TYPE_NONE, null); } });
     }
 
     /** ...and flies back into (px, py) when closed. */
     static void flyOut(final View v, float px, float py, Runnable end) {
         final float s0 = 0.15f;
         v.setPivotX(px); v.setPivotY(py);
+        v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         new SpringDriver().start(1f, 0f, 0f, CLOSE_K, CLOSE_R, new SpringDriver.Update() {
             @Override public void on(float t) {
                 float s = s0 + (1f - s0) * Math.max(0f, t);

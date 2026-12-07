@@ -232,6 +232,8 @@ final class Overlay {
             // panel has been seen opaque, so a natively-transparent resting state can't blank us.
             float nativeAlpha = Math.max(0f, Math.min(1f, candidate.getAlpha()));
             if (nativeAlpha > 0.95f) nativeWasOpaque = true;
+            if (nativeWasOpaque && nativeAlpha < prevNativeAlpha - 0.001f) { closing = true; closeMotion(nativeAlpha); }
+            else if (closing && nativeAlpha > prevNativeAlpha + 0.001f) { closeMotion(nativeAlpha); if (nativeAlpha > 0.99f) closing = false; }
             setAlpha(nativeWasOpaque ? nativeAlpha : 1f);
             // v4.3.0: the backdrop bitmap lives inside this view, so cancel the shade's own movement to keep it fixed on screen
             BackdropBlur bd = backdrop;
@@ -682,7 +684,7 @@ final class Overlay {
         }
 
         void showPage(final View v) {
-            if ((v instanceof HoldMenu || v instanceof SheetView) && page == null && snap == null && Motion.snap) {
+            if ((v instanceof HoldMenu || v instanceof SheetView || "media".equals(v.getTag())) && page == null && snap == null && Motion.snap) {
                 if (capturing) return;
                 captureThen(new Runnable() { @Override public void run() { showPageNow(v); } });
             } else showPageNow(v);
@@ -1000,8 +1002,16 @@ final class Overlay {
                     blockGroup = g;
                     GlassView block = new GlassView(c, blockFill, Math.round(30 * d));
                     g.addView(block, new FrameLayout.LayoutParams(-1, -1));
-                    block.setOnLongClickListener(v -> { HoldMenu.openConn(this, block); return true; });
-                    block.setOnClickListener(v -> HoldMenu.openConn(this, block));
+                    final boolean[] held = {false};
+                    final float[] at = new float[2];
+                    final Runnable hold = () -> { held[0] = true; try { HoldMenu.performHaptic(block); } catch (Throwable ignore) { } HoldMenu.openConn(this, block); };
+                    block.setOnTouchListener((v, e) -> {
+                        int a = e.getActionMasked();
+                        if (a == MotionEvent.ACTION_DOWN) { held[0] = false; at[0] = e.getRawX(); at[1] = e.getRawY(); main.postDelayed(hold, HoldMenu.holdMs); }
+                        else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL || Math.abs(e.getRawX() - at[0]) > 24 || Math.abs(e.getRawY() - at[1]) > 24) main.removeCallbacks(hold);
+                        return false;
+                    });
+                    block.setOnClickListener(v -> { if (!held[0]) HoldMenu.openConn(this, block); });
                     float halfMin = Math.min(wTile / 2f, hTile / 2f);
                     int hw = wTile / 2, hh = hTile / 2;
                     for (int i = 0; i < BLOCK_SLOTS; i++) {
@@ -1440,19 +1450,36 @@ final class Overlay {
         /** Controls fly in from the pull corner, row after row, and settle with a spring. */
         void playOpen() {
             try {
+                closing = false;
                 if (editing || gridRef == null || layoutPrefs().getInt("open_anim", 1) == 0) return;
                 float d = getContext().getResources().getDisplayMetrics().density;
                 for (int i = 0; i < gridRef.getChildCount(); i++) {
                     View v = gridRef.getChildAt(i);
-                    long delay = 20L + Math.max(0, (v.getTop() - gBaseY) / Math.max(1, gRowH)) * 34L;
+                    int row = Math.max(0, (v.getTop() - gBaseY) / Math.max(1, gRowH));
+                    long delay = row * 26L + Math.max(0, v.getLeft() / Math.max(1, gStep)) * 8L;
                     v.animate().cancel();
-                    v.setAlpha(0f); v.setScaleX(0.8f); v.setScaleY(0.8f); v.setTranslationX(26 * d); v.setTranslationY(-46 * d);
-                    android.animation.ObjectAnimator f = android.animation.ObjectAnimator.ofFloat(v, "alpha", 0f, 1f);
-                    f.setDuration(200L); f.setStartDelay(delay); f.start();
-                    v.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f).setStartDelay(delay).setDuration(620L)
-                            .setInterpolator(new Spring(0.58f, 13f)).start();
+                    v.setAlpha(0f); v.setScaleX(0.78f); v.setScaleY(0.78f); v.setTranslationX(0f); v.setTranslationY(-(34 + row * 16) * d);
+                    v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(delay).setDuration(520L)
+                            .setInterpolator(new Spring(0.68f, 13f)).start();
                 }
             } catch (Throwable ignore) { }
+        }
+
+        boolean closing;
+
+        /** While the shade is being closed, controls shrink and lift away row by row, following the finger. */
+        void closeMotion(float open) {
+            if (editing || gridRef == null || layoutPrefs().getInt("open_anim", 1) == 0) return;
+            float p = 1f - open;
+            float d = getContext().getResources().getDisplayMetrics().density;
+            for (int i = 0; i < gridRef.getChildCount(); i++) {
+                View v = gridRef.getChildAt(i);
+                int row = Math.max(0, (v.getTop() - gBaseY) / Math.max(1, gRowH));
+                v.animate().cancel();
+                v.setAlpha(1f);
+                v.setScaleX(1f - 0.22f * p); v.setScaleY(1f - 0.22f * p);
+                v.setTranslationY(-p * (30 + row * 22) * d);
+            }
         }
 
         // ------------------------------------------------------------ sheets (settings, add tiles, block slot)
@@ -3164,6 +3191,7 @@ final class Overlay {
                 int hostW = host.getWidth() > 0 ? host.getWidth() : Math.round(360 * d);
                 final FrameLayout pg = new FrameLayout(c);
                 pg.setBackgroundColor(full ? 0 : 0x59000000);
+                if (!full) pg.setTag("media");
                 pg.setClickable(true);
                 if (!full) pg.setOnClickListener(v -> host.closePage());
 
@@ -3213,7 +3241,7 @@ final class Overlay {
                 head.addView(outp, new LinearLayout.LayoutParams(Math.round(40 * d), Math.round(40 * d)));
                 card.addView(head, new LinearLayout.LayoutParams(-1, Math.round(44 * d)));
 
-                int artSize = full ? Math.min(cardW - 2 * pad, Math.round(360 * d)) : Math.round((cardW - 2 * pad) * 0.62f);
+                int artSize = full ? Math.min(cardW - 2 * pad, Math.round(360 * d)) : Math.round((cardW - 2 * pad) * 0.52f);
                 expandedArt = new ImageView(c);
                 expandedArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 expandedArt.setBackgroundColor(Color.TRANSPARENT);
@@ -3224,7 +3252,12 @@ final class Overlay {
                 });
                 LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(artSize, artSize);
                 ap.gravity = Gravity.CENTER_HORIZONTAL; ap.topMargin = Math.round(12 * d);
-                card.addView(expandedArt, ap);
+                FrameLayout artHolder = new FrameLayout(c);
+                artHolder.setBackground(new GlassBg(0x14FFFFFF, rad));
+                int note = Math.round(artSize * 0.4f);
+                artHolder.addView(new Icons.V(c, "music", 0x80FFFFFF), new FrameLayout.LayoutParams(note, note, Gravity.CENTER));
+                artHolder.addView(expandedArt, new FrameLayout.LayoutParams(-1, -1));
+                card.addView(artHolder, ap);
 
                 expandedTitle = new TextView(c);
                 expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(19); expandedTitle.setTypeface(Fonts.semi(c));
