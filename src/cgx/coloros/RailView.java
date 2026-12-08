@@ -80,6 +80,7 @@ final class RailView extends View {
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
             fy = e.getY();
             last = -1;
+            Glassify.hold(true);
             animateMag(1f);
             pager.animateScrub(true);
             select(idxAt(fy));
@@ -92,6 +93,7 @@ final class RailView extends View {
             return true;
         }
         if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            Glassify.hold(false);
             animateMag(0f);
             pager.animateScrub(false);
             return true;

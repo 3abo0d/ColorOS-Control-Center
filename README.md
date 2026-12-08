@@ -1,6 +1,10 @@
-# ColorOS Control Center — version 4.6.0 (version code 46)
+# ColorOS Control Center — version 4.7.0 (version code 47)
 
 LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. Application ID remains `cgx.coloros.cc`; LSPosed scope remains `com.android.systemui`.
+
+## v4.7.0 changes
+
+See V4.7.0-CHANGELOG.txt: in-panel output picker (phone / buds / watch) on the music page and media popup; smoother live-blur paging from the right bar; new "Live blur returns after paging" setting (Fast / Normal / 1 sec).
 
 ## v4.6.0 changes
 

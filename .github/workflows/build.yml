@@ -20,7 +20,7 @@ jobs:
           test "$(unzip -p "$APK" assets/xposed_init | tr -d '\r\n ')" = "cgx.coloros.Hook"
           cp "$APK" ColorOS-CC-stage1.apk
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          "$BT/aapt" dump badging ColorOS-CC-stage1.apk | grep -F "package: name='cgx.coloros.cc'" | grep -F "versionCode='46'" | grep -F "versionName='4.6.0'"
+          "$BT/aapt" dump badging ColorOS-CC-stage1.apk | grep -F "package: name='cgx.coloros.cc'" | grep -F "versionCode='47'" | grep -F "versionName='4.7.0'"
           "$BT/apksigner" verify --verbose --print-certs ColorOS-CC-stage1.apk
           "$BT/apksigner" verify --print-certs ColorOS-CC-stage1.apk | grep -i 'certificate SHA-256 digest' | head -1
           echo "APK verification passed. Signing uses cgx-release.jks via Gradle signingConfig."

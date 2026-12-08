@@ -1,0 +1,13 @@
+ColorOS Control Center v4.7.0
+
+- Output picker: the "This Phone" pill on the music page now opens an in-panel list (phone, paired Bluetooth buds,
+  watch, speakers) with the active one checked. Tap to switch; paired-but-disconnected devices connect first.
+  If the ROM refuses the switch call, the old system output panel opens instead. "Other speakers & TVs..." still
+  opens the system panel.
+- The expanded music player popup on the main page gets the same pill (and its top-right icon opens the picker).
+- Live blur paging: the page bar (right side) fly-in, expand and scrub motions now lower the live blur while they
+  move (before, only swipes did). While your finger is on the bar the blur stays lowered, and it comes back after
+  you stop. The return is a short three-step ramp instead of one big re-blur.
+- New setting "Live blur returns after paging": Fast (0.14 s) / Normal (0.45 s) / 1 sec.
+
+Not device-tested. Output switching uses the platform BluetoothAdapter calls from SystemUI.

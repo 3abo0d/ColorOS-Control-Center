@@ -1652,6 +1652,7 @@ final class Overlay {
                 items.add(() -> Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Motion", new String[]{"Off", "Subtle", "Bouncy"}, pf.getInt("anim_level", 2), i -> pf.edit().putInt("anim_level", i).apply()));
                 items.add(() -> Ui.segmented(c, "Live background blur (costs some FPS)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Live blur returns after paging", new String[]{"Fast", "Normal", "1 sec"}, pf.getInt("blur_delay", 1), i -> { pf.edit().putInt("blur_delay", i).apply(); Glassify.loadDelay(pf); }));
                 items.add(() -> Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
@@ -2758,6 +2759,7 @@ final class Overlay {
         final TextView title, sub;
         final Glyph prev, play, next;
         MediaController mc;
+        final ArrayList<TextView> outLabels = new ArrayList<>();
         AlertDialog expandedDialog;
         View expandedPage;
         ImageView expandedBg;
@@ -3134,12 +3136,12 @@ final class Overlay {
                 volRow.addView(new Icons.V(c, "volume-2", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
                 card.addView(volRow, new LinearLayout.LayoutParams(-1, Math.round(40 * d)));
 
-                card.addView(speakerPill(c, d, "This Phone", false), pillLp(d, 10, 42));
+                card.addView(speakerPill(c, d, "", false, pg), pillLp(d, 10, 42));
                 View rim = new View(c);
                 rim.setBackground(new GlassBg(0x00000000, sr));
                 shell.addView(rim, new FrameLayout.LayoutParams(-1, -1));
                 col.addView(shell, new LinearLayout.LayoutParams(cardW, -2));
-                col.addView(speakerPill(c, d, "Control Other Speakers & TVs", true), pillLp(d, 16, 46));
+                col.addView(speakerPill(c, d, "Control Other Speakers & TVs", true, pg), pillLp(d, 16, 46));
                 pg.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
                 expandedPage = pg;
                 pArt = expandedArt; pBg = expandedBg; pTitle = expandedTitle; pSub = expandedSub;
@@ -3156,19 +3158,35 @@ final class Overlay {
             return lp;
         }
 
-        View speakerPill(Context c, float d, String text, boolean standalone) {
-            LinearLayout pill = new LinearLayout(c);
+        View speakerPill(Context c, float d, String text, final boolean standalone, final FrameLayout host) {
+            final LinearLayout pill = new LinearLayout(c);
             pill.setGravity(Gravity.CENTER_VERTICAL);
             pill.setPadding(Math.round(16 * d), 0, Math.round(20 * d), 0);
             pill.setBackground(new GlassBg(standalone ? 0x30FFFFFF : 0x26FFFFFF, -1));
             pill.addView(new Icons.V(c, "airplay", Color.WHITE), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
             TextView t = new TextView(c);
-            t.setText(text); t.setTextColor(Color.WHITE); t.setTextSize(15); t.setTypeface(Fonts.medium(c));
+            t.setText(standalone ? text : OutputPicker.activeLabel(c));
+            t.setTextColor(Color.WHITE); t.setTextSize(15); t.setTypeface(Fonts.medium(c));
+            t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END); t.setMaxWidth(Math.round(200 * d));
+            if (!standalone) outLabels.add(t);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
             tl.leftMargin = Math.round(10 * d);
             pill.addView(t, tl);
-            pill.setOnClickListener(v -> openOutputSwitcher());
+            pill.setOnClickListener(v -> { if (standalone) openOutputSwitcher(); else openPicker(pill, host); });
             return pill;
+        }
+
+        /** v4.7.0: in-panel output picker (phone / buds / watch) instead of the Settings panel. */
+        void openPicker(View anchor, FrameLayout host) {
+            try {
+                OutputPicker.show(host, anchor, new Runnable() { @Override public void run() { openOutputSwitcher(); } },
+                        new Runnable() { @Override public void run() { refreshOutLabels(); } });
+            } catch (Throwable t) { Hook.log("output picker: " + t); openOutputSwitcher(); }
+        }
+
+        void refreshOutLabels() {
+            String s = OutputPicker.activeLabel(getContext());
+            for (TextView t : outLabels) t.setText(s);
         }
 
         void openOutputSwitcher() {
@@ -3235,7 +3253,7 @@ final class Overlay {
                 ht.setText("Media player"); ht.setTextColor(Color.WHITE); ht.setTextSize(24); ht.setTypeface(Fonts.semi(c));
                 head.addView(ht, new LinearLayout.LayoutParams(0, -2, 1f));
                 Icons.V outp = new Icons.V(c, "airplay", Color.WHITE);
-                outp.setOnClickListener(v -> openOutputSwitcher());
+                outp.setOnClickListener(v -> openPicker(outp, pg));
                 head.addView(outp, new LinearLayout.LayoutParams(Math.round(40 * d), Math.round(40 * d)));
                 card.addView(head, new LinearLayout.LayoutParams(-1, Math.round(44 * d)));
 
@@ -3335,6 +3353,7 @@ final class Overlay {
                 LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, Math.round(44 * d));
                 vp.topMargin = Math.round(6 * d);
                 card.addView(volRow, vp);
+                card.addView(speakerPill(c, d, "", false, pg), pillLp(d, 6, 40));
 
                 TextView open = new TextView(c);
                 open.setText("Open app"); open.setTextColor(0xCCFFFFFF); open.setTextSize(13); open.setTypeface(Fonts.medium(c));

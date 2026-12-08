@@ -31,33 +31,75 @@ final class Glassify {
         return quality == 0 ? Math.min(64, Math.max(40, bg)) : Math.max(80, bg);
     }
 
-    // ---- motion pulse: per-tile blur is switched off while pages move, then fades back in ----
-    private static final class Entry { final WeakReference<Drawable> d; final int radius; final float factor; Entry(Drawable d, int r, float f) { this.d = new WeakReference<>(d); radius = r; factor = f; } }
+    // ---- motion pulse: live-blur radius is lowered while pages move, then ramps back after a short delay ----
+    private static final class Entry {
+        final WeakReference<Drawable> d; final int radius; final float factor; int cur = -1;
+        Entry(Drawable d, int r, float f) { this.d = new WeakReference<>(d); radius = r; factor = f; }
+    }
     private static final ArrayList<Entry> ENTRIES = new ArrayList<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static boolean moving;
+    private static boolean moving, held;
+    private static int ramp;
+    /** v4.7.0: how long the blur stays lowered after paging stops (setting: Fast / Normal / 1 sec). */
+    static int restoreMs = 450;
+
+    static void loadDelay(android.content.SharedPreferences p) {
+        try { restoreMs = new int[]{140, 450, 1000}[Math.max(0, Math.min(2, p.getInt("blur_delay", 1)))]; } catch (Throwable ignore) { }
+    }
+
+    /** Brings the radius back in three small steps instead of one big re-blur, so the return does not hitch. */
+    private static final Runnable RAMP = new Runnable() {
+        @Override public void run() {
+            if (moving) return;
+            ramp++;
+            float t = Math.min(1f, ramp / 3f);
+            setAll(t);
+            if (t < 1f) MAIN.postDelayed(this, 40L);
+        }
+    };
     private static final Runnable RESTORE = new Runnable() {
-        @Override public void run() { moving = false; setAll(false); }
+        @Override public void run() {
+            if (held) return;
+            moving = false; ramp = 0;
+            MAIN.removeCallbacks(RAMP);
+            MAIN.post(RAMP);
+        }
     };
 
     static boolean isMoving() { return moving; }
 
     static void register(Drawable d, int radius, float motionFactor) { ENTRIES.add(new Entry(d, radius, motionFactor)); }
 
-    /** Call from any per-frame motion; cheap and debounced. */
-    static void pulse() {
-        if (ENTRIES.isEmpty()) return;
-        if (!moving) { moving = true; setAll(true); }
-        MAIN.removeCallbacks(RESTORE);
-        MAIN.postDelayed(RESTORE, 140L);
+    private static void lower() {
+        if (!moving) { moving = true; MAIN.removeCallbacks(RAMP); setAll(0f); }
     }
 
-    private static void setAll(boolean off) {
+    /** Call from any per-frame motion; cheap. The blur comes back restoreMs after the motion stops. */
+    static void pulse() {
+        if (ENTRIES.isEmpty()) return;
+        lower();
+        if (!held) { MAIN.removeCallbacks(RESTORE); MAIN.postDelayed(RESTORE, restoreMs); }
+    }
+
+    /** Finger on the page bar: keep the blur lowered the whole time, restore only after release plus the delay. */
+    static void hold(boolean on) {
+        held = on;
+        if (ENTRIES.isEmpty()) return;
+        MAIN.removeCallbacks(RESTORE);
+        if (on) lower(); else MAIN.postDelayed(RESTORE, restoreMs);
+    }
+
+    /** t = 0 lowered blur, t = 1 full blur. */
+    private static void setAll(float t) {
         for (Iterator<Entry> it = ENTRIES.iterator(); it.hasNext(); ) {
             Entry e = it.next();
             Drawable d = e.d.get();
             if (d == null) { it.remove(); continue; }
-            try { XposedHelpers.callMethod(d, "setBlurRadius", Integer.valueOf(off ? Math.round(e.radius * e.factor) : e.radius)); } catch (Throwable ignore) { }
+            int low = Math.round(e.radius * e.factor);
+            int r = low + Math.round((e.radius - low) * t);
+            if (r == e.cur) continue;
+            e.cur = r;
+            try { XposedHelpers.callMethod(d, "setBlurRadius", Integer.valueOf(r)); } catch (Throwable ignore) { }
         }
     }
 

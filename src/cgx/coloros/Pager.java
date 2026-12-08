@@ -137,7 +137,7 @@ final class Pager extends FrameLayout {
     void animateScrub(final boolean on) {
         setLayers(true);
         scrubSpring.start(scrub, 0f, on ? 1f : 0f, 230f, 0.78f, new SpringDriver.Update() {
-            @Override public void on(float v) { scrub = v; apply(); }
+            @Override public void on(float v) { scrub = v; apply(); Glassify.pulse(); }
         }, new Runnable() {
             @Override public void run() { if (!on) setLayers(false); }
         });
@@ -188,6 +188,7 @@ final class Pager extends FrameLayout {
         notifyPage();
         expSpring.start(0f, 0f, 1f, 150f, 0.76f, new SpringDriver.Update() {
             @Override public void on(float t) {
+                Glassify.pulse();
                 float s = fromScale + (1f - fromScale) * t;
                 to.setScaleX(s);
                 to.setScaleY(s);
@@ -231,6 +232,7 @@ final class Pager extends FrameLayout {
         notifyPage();
         expSpring.start(0f, 0f, 1f, Motion.stiff() * 0.7f, Math.max(0.5f, Motion.ratio() - 0.08f), new SpringDriver.Update() {
             @Override public void on(float t) {
+                Glassify.pulse();
                 float sc = 1f - 0.16f * scrub;
                 float c = Math.max(0f, Math.min(1f, t));
                 float s = (0.28f + 0.72f * t) * sc;

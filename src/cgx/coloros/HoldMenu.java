@@ -44,7 +44,7 @@ final class HoldMenu extends FrameLayout {
 
     static void load(android.content.SharedPreferences p) {
         try {
-            Tilt.load(p); Motion.load(p); tiltScale = Tilt.k(); Glassify.loadQuality(p);
+            Tilt.load(p); Motion.load(p); tiltScale = Tilt.k(); Glassify.loadQuality(p); Glassify.loadDelay(p);
             springScale = new float[]{0.7f, 1f, 1.45f}[Math.max(0, Math.min(2, p.getInt("spring_lvl", 1)))];
             holdMs = new int[]{160, 250, 420}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
             Overlay.Glow.squircle = p.getInt("corner_lvl", 0) == 0;
