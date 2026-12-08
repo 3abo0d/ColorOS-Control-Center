@@ -87,7 +87,14 @@ final class OutputPicker {
         Set<String> cn = new HashSet<>(), ac = new HashSet<>();
         String[] nm = new String[1];
         audioState(c, cn, ac, nm);
-        return (ac.isEmpty() || nm[0] == null || nm[0].isEmpty()) ? "This Phone" : nm[0];
+        if (ac.isEmpty()) return "This Phone";
+        String n = null;
+        try {
+            BluetoothAdapter ad = adapter(c);
+            if (ad != null) n = ad.getRemoteDevice(ac.iterator().next()).getAlias();
+        } catch (Throwable ignore) { }
+        if (TextUtils.isEmpty(n)) n = nm[0];
+        return TextUtils.isEmpty(n) ? "Bluetooth audio" : n;
     }
 
     private static int kindOf(BluetoothDevice d, boolean connectedAudio) {

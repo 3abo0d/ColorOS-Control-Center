@@ -1,0 +1,5 @@
+ColorOS Control Center v4.7.1
+
+- Output pill: the label now shows the connected earbud's name instead of staying on "This Phone", and refreshes
+  itself every 2 s while the page is on screen (it used to be set once when the page was built).
+- Fixed a case where a Bluetooth output with no reported product name fell back to "This Phone".

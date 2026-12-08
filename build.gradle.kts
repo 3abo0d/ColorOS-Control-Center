@@ -3,7 +3,7 @@ android {
     signingConfigs { getByName("debug") { storeFile = file("cgx-release.jks"); storePassword = "cgx-pass-2026"; keyAlias = "cgx"; keyPassword = "cgx-pass-2026" } }
     namespace = "cgx.coloros"
     compileSdk = 34
-    defaultConfig { applicationId = "cgx.coloros.cc"; minSdk = 29; targetSdk = 34; versionCode = 47; versionName = "4.7.0" }
+    defaultConfig { applicationId = "cgx.coloros.cc"; minSdk = 29; targetSdk = 34; versionCode = 48; versionName = "4.7.1" }
     sourceSets { getByName("main") { manifest.srcFile("AndroidManifest.xml"); java.srcDirs("src"); assets.srcDirs("meta") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

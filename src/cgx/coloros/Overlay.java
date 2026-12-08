@@ -3164,11 +3164,24 @@ final class Overlay {
             pill.setPadding(Math.round(16 * d), 0, Math.round(20 * d), 0);
             pill.setBackground(new GlassBg(standalone ? 0x30FFFFFF : 0x26FFFFFF, -1));
             pill.addView(new Icons.V(c, "airplay", Color.WHITE), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
-            TextView t = new TextView(c);
+            final TextView t = new TextView(c);
             t.setText(standalone ? text : OutputPicker.activeLabel(c));
             t.setTextColor(Color.WHITE); t.setTextSize(15); t.setTypeface(Fonts.medium(c));
             t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END); t.setMaxWidth(Math.round(200 * d));
-            if (!standalone) outLabels.add(t);
+            if (!standalone) {
+                outLabels.add(t);
+                final Runnable tick = new Runnable() {
+                    @Override public void run() {
+                        if (!t.isAttachedToWindow()) return;
+                        t.setText(OutputPicker.activeLabel(t.getContext()));
+                        t.postDelayed(this, 2000L);
+                    }
+                };
+                pill.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View v) { t.removeCallbacks(tick); t.post(tick); }
+                    @Override public void onViewDetachedFromWindow(View v) { t.removeCallbacks(tick); }
+                });
+            }
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
             tl.leftMargin = Math.round(10 * d);
             pill.addView(t, tl);
