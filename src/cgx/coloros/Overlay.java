@@ -69,8 +69,8 @@ final class Overlay {
     static final String PREF_TILE_ORDER = "tile_order_v2";
     static final String PREF_TILE_VISIBLE = "tile_visible_v1";
     // Geometry adapted from the Samsung reference APK's CCView: U=68.43, GAP=14.99.
-    static final int REF_TILE_UNIT_DP = 68;
-    static final int REF_TILE_GAP_DP = 15;
+    static final int REF_TILE_UNIT_DP = 72;
+    static final int REF_TILE_GAP_DP = 14;
 
     static void attach(Object controller, View rootView, ClassLoader cl) {
         try {
@@ -493,9 +493,72 @@ final class Overlay {
         final SpringDriver bgSpring = new SpringDriver();
         float bgT, bgPx = -1f, bgPy = -1f, lastTx = -1f, lastTy = -1f, pageOx = -1f, pageOy = -1f;
 
+        // ---- v4.8.0: hold an empty spot of a grid for Edit Controls / Tidy Up / Tidy Each Page
+        boolean bgArmed;
+        float bgDownX, bgDownY;
+        final Runnable bgHoldRun = new Runnable() {
+            @Override public void run() {
+                if (!bgArmed) return;
+                bgArmed = false;
+                try { HoldMenu.performHaptic(CC.this); } catch (Throwable ignore) { }
+                HoldMenu.openBackground(CC.this, bgDownX, bgDownY);
+            }
+        };
+        /** Only the grids call this (for touches no tile took), so tiles keep their own long press. */
+        final View.OnTouchListener bgTouch = new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN && !editing && page == null) {
+                    bgArmed = true; bgDownX = lastTx; bgDownY = lastTy;
+                    removeCallbacks(bgHoldRun);
+                    postDelayed(bgHoldRun, HoldMenu.holdMs + 150L);
+                }
+                return false;
+            }
+        };
+
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { lastTx = e.getX(); lastTy = e.getY(); }
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) { lastTx = e.getX(); lastTy = e.getY(); bgArmed = false; removeCallbacks(bgHoldRun); }
+            else if (bgArmed) {
+                if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL || act == MotionEvent.ACTION_POINTER_DOWN) { bgArmed = false; removeCallbacks(bgHoldRun); }
+                else if (act == MotionEvent.ACTION_MOVE) {
+                    float sl = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                    if (Math.abs(e.getX() - bgDownX) > sl || Math.abs(e.getY() - bgDownY) > sl) { bgArmed = false; removeCallbacks(bgHoldRun); }
+                }
+            }
             return super.dispatchTouchEvent(e);
+        }
+
+        /** Tidy Up packs the tiles of this page back to the saved order; Tidy Each Page does both pages. */
+        void tidy(boolean allPages) {
+            try {
+                java.util.Map<String, int[]> m = posMap();
+                if (allPages) m.clear();
+                else {
+                    int pg = pager != null && pager.curPage() == 3 ? 1 : 0;
+                    java.util.Iterator<String> it = m.keySet().iterator();
+                    while (it.hasNext()) if (pageOf(it.next()) == pg) it.remove();
+                }
+                writePos(m);
+                if (getWidth() > 0) build(getWidth());
+            } catch (Throwable t) { Hook.log("tidy: " + t); }
+        }
+
+        /** Edit mode: the wide "Add a Control" button under the last row. */
+        void addControlPill(FrameLayout g, int layoutW, int y, Context c) {
+            LinearLayout pill = new LinearLayout(c);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(Gravity.CENTER);
+            pill.setBackground(new GlassBg(0x26FFFFFF, dp(c, 23)));
+            pill.addView(new Icons.V(c, "plus", Color.WHITE), new LinearLayout.LayoutParams(dp(c, 20), dp(c, 20)));
+            TextView t = new TextView(c);
+            t.setText("Add a Control"); t.setTextColor(Color.WHITE); t.setTextSize(16); t.setTypeface(Fonts.semi(c));
+            t.setPadding(dp(c, 8), 0, 0, 0);
+            pill.addView(t, new LinearLayout.LayoutParams(-2, -2));
+            pill.setClickable(true);
+            pill.setOnClickListener(v -> showAddSheet());
+            int w = dp(c, 210);
+            g.addView(pill, lp((layoutW - w) / 2, y, w, dp(c, 46)));
         }
 
         void applyBg() {
@@ -1631,6 +1694,8 @@ final class Overlay {
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
                 final List<Supplier<View>> items = new ArrayList<>();
+                final LinearLayout colRef = col;
+                // v4.8.0: grouped by what they change; the duplicate "Background blur" and the two conflicting corner options are gone
                 items.add(() -> Ui.header(c, "Preset"));
                 items.add(() -> Ui.segmented(c, "Effects preset (Smooth = highest FPS)", new String[]{"Smooth", "Balanced", "Max glass"}, pf.getInt("preset", 1), i -> {
                     android.content.SharedPreferences.Editor ed = pf.edit().putInt("preset", i).putInt("real_blur", 0);
@@ -1642,42 +1707,51 @@ final class Overlay {
                     Glassify.blur = pf.getInt("tile_blur", 1) != 0;
                     if (getWidth() > 0) build(getWidth());
                 }));
-                items.add(() -> Ui.segmented(c, "FPS counter", new String[]{"Off", "On"}, pf.getInt("fps_meter", 0), i -> { pf.edit().putInt("fps_meter", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Tilt on page switch", new String[]{"Off", "On"}, pf.getInt("tilt_page", 1), i -> { pf.edit().putInt("tilt_page", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Haptic feedback", new String[]{"Off", "On"}, pf.getInt("haptics", 1), i -> { pf.edit().putInt("haptics", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Parallax (moves with your phone)", new String[]{"Off", "On"}, pf.getInt("parallax", 0), i -> { pf.edit().putInt("parallax", i).apply(); HoldMenu.load(pf); if (pager != null) pager.startPar(); }));
                 items.add(() -> Ui.segmented(c, "Auto performance (drops to Fast if laggy)", new String[]{"Off", "On"}, pf.getInt("auto_perf", 1), i -> { pf.edit().putInt("auto_perf", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.header(c, "Appearance"));
-                items.add(() -> Ui.segmented(c, "Active tile style", new String[]{"Colored icon", "Solid tile"}, pf.getInt("active_style", 0), i -> { pf.edit().putInt("active_style", i).apply(); refreshAll(); }));
-                items.add(() -> Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Motion", new String[]{"Off", "Subtle", "Bouncy"}, pf.getInt("anim_level", 2), i -> pf.edit().putInt("anim_level", i).apply()));
-                items.add(() -> Ui.segmented(c, "Live background blur (costs some FPS)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Live blur returns after paging", new String[]{"Fast", "Normal", "1 sec"}, pf.getInt("blur_delay", 1), i -> { pf.edit().putInt("blur_delay", i).apply(); Glassify.loadDelay(pf); }));
-                items.add(() -> Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "FPS counter", new String[]{"Off", "On"}, pf.getInt("fps_meter", 0), i -> { pf.edit().putInt("fps_meter", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+
+                items.add(() -> Ui.header(c, "Look"));
                 items.add(() -> Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
-                final LinearLayout colRef = col;
-                items.add(() -> Ui.seek(c, "Tilt angle (\u00b0)", 0, 25, pf.getInt("tilt_deg", Tilt.DEFAULT_DEG), i -> { pf.edit().putInt("tilt_deg", i).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
-                items.add(() -> Ui.button(c, "Reset tilt angle (12\u00b0)", () -> { pf.edit().putInt("tilt_deg", Tilt.DEFAULT_DEG).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
-                items.add(() -> Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Spring feel", new String[]{"Soft", "Normal", "Snappy"}, pf.getInt("spring_lvl", 1), i -> { pf.edit().putInt("spring_lvl", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Tile frost (no FPS cost)", new String[]{"Off", "On"}, pf.getInt("tile_blur", 1), i -> { pf.edit().putInt("tile_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Corner style", new String[]{"Squircle", "Round"}, pf.getInt("corner_lvl", 0), i -> { pf.edit().putInt("corner_lvl", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Edge refraction", new String[]{"Off", "Subtle", "Strong"}, pf.getInt("refraction", 1), i -> { pf.edit().putInt("refraction", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Corners", new String[]{"Round", "Squircle"}, pf.getInt("corner_style", 1), i -> { pf.edit().putInt("corner_style", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "iOS open animation", new String[]{"Off", "On"}, pf.getInt("open_anim", 1), i -> pf.edit().putInt("open_anim", i).apply()));
-                items.add(() -> Ui.header(c, "Fly animations"));
-                items.add(() -> Ui.segmented(c, "Menus open", new String[]{"Slide up", "Fly from touch"}, pf.getInt("fly_open", 1), i -> { pf.edit().putInt("fly_open", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Page switch from the bar", new String[]{"Vertical", "Fly in"}, pf.getInt("rail_fly", 1), i -> { pf.edit().putInt("rail_fly", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Fly feel", new String[]{"Snappy", "Smooth", "Bouncy"}, pf.getInt("feel", 1), i -> { pf.edit().putInt("feel", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom", 7), i -> { pf.edit().putInt("bg_zoom", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Glass glint", new String[]{"Off", "On"}, pf.getInt("glint", 1), i -> { pf.edit().putInt("glint", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Active tile style", new String[]{"Colored icon", "Solid tile"}, pf.getInt("active_style", 0), i -> { pf.edit().putInt("active_style", i).apply(); refreshAll(); }));
+                items.add(() -> Ui.segmented(c, "Corner style", new String[]{"Squircle", "Round"}, pf.getInt("corner_style", 1) == 1 ? 0 : 1, i -> {
+                    pf.edit().putInt("corner_style", i == 0 ? 1 : 0).putInt("corner_lvl", i).apply();
+                    HoldMenu.load(pf);
+                    if (getWidth() > 0) build(getWidth());
+                }));
+                items.add(() -> Ui.segmented(c, "Font (Custom = Download/cc-font.ttf)", new String[]{"Inter", "System", "Custom"}, pf.getInt("font_mode", 0), i -> { pf.edit().putInt("font_mode", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Status bar strip", new String[]{"Off", "On"}, pf.getInt("status_strip", 1), i -> { pf.edit().putInt("status_strip", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+
+                items.add(() -> Ui.header(c, "Glass and blur"));
+                items.add(() -> Ui.seek(c, "Background blur (%)", 0, 100, pf.getInt("bg_blur", 60), i -> { pf.edit().putInt("bg_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Blur behind menus (frozen snapshot, no lag)", new String[]{"Off", "On"}, pf.getInt("snap_on", 1), i -> { pf.edit().putInt("snap_on", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.seek(c, "Behind-menu blur (%)", 0, 100, pf.getInt("snap_blur", 50), i -> { pf.edit().putInt("snap_blur", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Status bar strip", new String[]{"Off", "On"}, pf.getInt("status_strip", 1), i -> { pf.edit().putInt("status_strip", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Font (Custom = Download/cc-font.ttf)", new String[]{"Inter", "System", "Custom"}, pf.getInt("font_mode", 0), i -> { pf.edit().putInt("font_mode", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.seek(c, "Background blur (%)", 0, 100, pf.getInt("bg_blur", 60), i -> { pf.edit().putInt("bg_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Tile frost (no FPS cost)", new String[]{"Off", "On"}, pf.getInt("tile_blur", 1), i -> { pf.edit().putInt("tile_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Edge refraction", new String[]{"Off", "Subtle", "Strong"}, pf.getInt("refraction", 1), i -> { pf.edit().putInt("refraction", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Live background blur (costs some FPS)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Live blur returns after paging", new String[]{"Fast", "Normal", "1 sec"}, pf.getInt("blur_delay", 1), i -> { pf.edit().putInt("blur_delay", i).apply(); Glassify.loadDelay(pf); }));
+
+                items.add(() -> Ui.header(c, "Motion"));
+                items.add(() -> Ui.segmented(c, "Animation amount", new String[]{"Off", "Subtle", "Bouncy"}, pf.getInt("anim_level", 2), i -> pf.edit().putInt("anim_level", i).apply()));
+                items.add(() -> Ui.segmented(c, "Animation feel", new String[]{"Snappy", "Smooth", "Bouncy"}, pf.getInt("feel", 1), i -> { pf.edit().putInt("feel", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Menu spring", new String[]{"Soft", "Normal", "Snappy"}, pf.getInt("spring_lvl", 1), i -> { pf.edit().putInt("spring_lvl", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Menus open", new String[]{"Slide up", "Fly from touch"}, pf.getInt("fly_open", 1), i -> { pf.edit().putInt("fly_open", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Page switch from the bar", new String[]{"Vertical", "Fly in"}, pf.getInt("rail_fly", 1), i -> { pf.edit().putInt("rail_fly", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "iOS open animation", new String[]{"Off", "On"}, pf.getInt("open_anim", 1), i -> pf.edit().putInt("open_anim", i).apply()));
+                items.add(() -> Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom", 7), i -> { pf.edit().putInt("bg_zoom", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Glass glint", new String[]{"Off", "On"}, pf.getInt("glint", 1), i -> { pf.edit().putInt("glint", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Tilt on page switch", new String[]{"Off", "On"}, pf.getInt("tilt_page", 1), i -> { pf.edit().putInt("tilt_page", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.seek(c, "Tilt angle (\u00b0)", 0, 25, pf.getInt("tilt_deg", Tilt.DEFAULT_DEG), i -> { pf.edit().putInt("tilt_deg", i).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
+                items.add(() -> Ui.button(c, "Reset tilt angle (12\u00b0)", () -> { pf.edit().putInt("tilt_deg", Tilt.DEFAULT_DEG).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
+                items.add(() -> Ui.segmented(c, "Parallax (moves with your phone)", new String[]{"Off", "On"}, pf.getInt("parallax", 0), i -> { pf.edit().putInt("parallax", i).apply(); HoldMenu.load(pf); if (pager != null) pager.startPar(); }));
+
+                items.add(() -> Ui.header(c, "Touch"));
+                items.add(() -> Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Haptic feedback", new String[]{"Off", "On"}, pf.getInt("haptics", 1), i -> { pf.edit().putInt("haptics", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+
                 items.add(() -> Ui.header(c, "Layout"));
                 items.add(() -> Ui.seek(c, "Tile size (dp)", 56, 80, pf.getInt("tile_unit_dp", REF_TILE_UNIT_DP), i -> { pf.edit().putInt("tile_unit_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.seek(c, "Spacing (dp)", 8, 24, pf.getInt("tile_gap_dp", REF_TILE_GAP_DP), i -> { pf.edit().putInt("tile_gap_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
@@ -2131,6 +2205,7 @@ final class Overlay {
                 FrameLayout grid = new FrameLayout(c);
                 grid.setClipChildren(false);
                 gridRef = grid;
+                grid.setOnTouchListener(bgTouch);
                 setClipChildren(false);
 
                 // header: date + settings button
@@ -2193,6 +2268,7 @@ final class Overlay {
                 for (Object t : pool) (pageOf(specOf(t)) == 1 ? pool1 : pool0).add(t);
                 media = null;
                 int usedRows = buildGrid(pd[0], grid, pool0, true, q, allTiles, blockFill, M, step, cell, G, rowH, baseY, d);
+                if (editing) addControlPill(grid, layoutW, baseY + usedRows * rowH + dp(c, 8), c);
                 int rows = usedRows;
                 int total = baseY + rows * rowH + Math.round(140 * d);
                 FrameLayout.LayoutParams gridParams = new FrameLayout.LayoutParams(layoutW, total, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -2213,11 +2289,13 @@ final class Overlay {
                 msv.setOverScrollMode(View.OVER_SCROLL_NEVER);
                 FrameLayout mg = new FrameLayout(c);
                 mg.setClipChildren(false);
+                mg.setOnTouchListener(bgTouch);
                 TextView mt = new TextView(c);
                 mt.setText("Home"); mt.setTextColor(Color.WHITE); mt.setTextSize(18);
                 mt.setTypeface(Fonts.semi(c)); mt.setGravity(Gravity.CENTER_VERTICAL);
                 mg.addView(mt, lp(M, top, layoutW / 2, headH));
                 int rows2 = buildGrid(pd[1], mg, pool1, false, q, allTiles, blockFill, M, step, cell, G, rowH, baseY, d);
+                if (editing) addControlPill(mg, layoutW, baseY + rows2 * rowH + dp(c, 8), c);
                 if (pool1.isEmpty() && !editing) {
                     TextView hint = new TextView(c);
                     hint.setText("A second page for your controls.\nTap the pencil, then the arrow on a tile to move it here.");
@@ -2601,8 +2679,8 @@ final class Overlay {
                 col.addView(title, new LinearLayout.LayoutParams(-2, -2));
                 final Slider big = new Slider(c, isVol);
                 big.inPage = true;
-                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Math.round(170 * d), Math.round(380 * d));
-                bp.topMargin = Math.round(22 * d);
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Math.round(176 * d), Math.round(372 * d));
+                bp.topMargin = Math.round(20 * d);
                 col.addView(big, bp);
                 final TextView pct = new TextView(c);
                 pct.setTextColor(0xCCFFFFFF); pct.setTextSize(18); pct.setTypeface(Fonts.medium(c));
@@ -2611,6 +2689,11 @@ final class Overlay {
                 LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
                 pp.topMargin = Math.round(16 * d);
                 col.addView(pct, pp);
+                try {
+                    LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(-2, -2);
+                    xp.topMargin = Math.round(22 * d);
+                    col.addView(ExpandedExtras.buttons(c), xp);
+                } catch (Throwable t) { Hook.log("expanded extras: " + t); }
                 pg.addView(col, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
                 host.showPage(pg);
                 host.pageClosed = new Runnable() { @Override public void run() { pull(); invalidate(); } };
