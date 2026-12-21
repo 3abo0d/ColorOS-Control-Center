@@ -8,7 +8,7 @@ final class Motion {
     static boolean fly = true, railFly = true, glint = true, snap = true;
     static int snapPct = 50;
     /** Closing is critically damped and fast (Samsung: response 0.30 s, damping 1.0). */
-    static final float CLOSE_K = 439f, CLOSE_R = 1.0f;
+    static final float CLOSE_K = 520f, CLOSE_R = 0.95f;
     static int feel = 1;
     /** Background zoom spring: critically damped, settles in roughly a quarter second. */
     static final float ZOOM_K = 800f;
@@ -32,8 +32,9 @@ final class Motion {
      * Snappy / Smooth / Bouncy. Smooth = the reference module's panel-open spring (response 0.38 s, damping 0.82);
      * stiffness = (2 pi / response)^2.
      */
-    static float stiff() { return feel == 0 ? 440f : feel == 2 ? 187f : 275f; }
-    static float ratio() { return feel == 0 ? 0.88f : feel == 2 ? 0.62f : 0.82f; }
+    static float stiff() { return feel == 0 ? 480f : feel == 2 ? 210f : 300f; }
+    /** v4.8.0: Smooth now overshoots a little (about 5 %) and settles without a second wobble, like the liquid-glass reference. */
+    static float ratio() { return feel == 0 ? 0.85f : feel == 2 ? 0.52f : 0.70f; }
 
     /** Blur radius for the 1/6-scale snapshot. */
     static int snapRadius() { return 1 + Math.round(snapPct / 100f * 5f); }
@@ -67,3 +68,4 @@ final class Motion {
         }, end);
     }
 }
+
