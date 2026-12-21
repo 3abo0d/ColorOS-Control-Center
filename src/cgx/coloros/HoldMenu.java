@@ -101,7 +101,7 @@ final class HoldMenu extends FrameLayout {
     static void open(Overlay.CC host, View anchor, Object tile) {
         try {
             if (host == null || host.getWidth() <= 0 || host.editing) return;
-            HoldMenu m = new HoldMenu(host, anchor, tile, false);
+            HoldMenu m = new HoldMenu(host, anchor, 0f, 0f, tile, false);
             m.buildTile();
             host.showPage(m);
         } catch (Throwable t) { Hook.log("holdmenu open: " + t); Overlay.tileCall(host.cl, tile, "longClick"); }
@@ -110,13 +110,23 @@ final class HoldMenu extends FrameLayout {
     static void openConn(Overlay.CC host, View anchor) {
         try {
             if (host == null || host.getWidth() <= 0 || host.editing) return;
-            HoldMenu m = new HoldMenu(host, anchor, null, true);
+            HoldMenu m = new HoldMenu(host, anchor, 0f, 0f, null, true);
             m.buildConn();
             host.showPage(m);
         } catch (Throwable t) { Hook.log("holdmenu conn: " + t); host.showConnectivityPage(); }
     }
 
-    private HoldMenu(final Overlay.CC host, View anchor, Object tile, boolean conn) {
+    /** v4.8.0: hold an empty spot of the grid for Edit Controls / Tidy Up / Tidy Each Page / Add a Control. */
+    static void openBackground(Overlay.CC host, float x, float y) {
+        try {
+            if (host == null || host.getWidth() <= 0 || host.editing || host.page != null) return;
+            HoldMenu m = new HoldMenu(host, null, x, y, null, false);
+            m.buildBackground();
+            host.showPage(m);
+        } catch (Throwable t) { Hook.log("holdmenu background: " + t); }
+    }
+
+    private HoldMenu(final Overlay.CC host, View anchor, float px, float py, Object tile, boolean conn) {
         super(host.getContext());
         this.host = host;
         this.tile = tile;
@@ -136,15 +146,17 @@ final class HoldMenu extends FrameLayout {
         setBackgroundColor(0x3A000000);
         setClickable(true);
         setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { host.closePage(); } });
-        int[] a = new int[2], b = new int[2];
-        anchor.getLocationInWindow(a);
-        host.getLocationInWindow(b);
-        ox = a[0] - b[0] + anchor.getWidth() / 2f;
-        oy = a[1] - b[1] + anchor.getHeight() / 2f;
+        if (anchor != null) {
+            int[] a = new int[2], b = new int[2];
+            anchor.getLocationInWindow(a);
+            host.getLocationInWindow(b);
+            ox = a[0] - b[0] + anchor.getWidth() / 2f;
+            oy = a[1] - b[1] + anchor.getHeight() / 2f;
+        } else { ox = px; oy = py; }
         card = new FrameLayout(c);
         card.setClickable(true);
         card.setClipToOutline(true);
-        final int rad = Math.round(32 * d);
+        final int rad = Math.round(34 * d);
         card.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), rad); }
         });
@@ -155,7 +167,7 @@ final class HoldMenu extends FrameLayout {
         });
         col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        int p = Math.round(14 * d);
+        int p = Math.round(16 * d);
         col.setPadding(p, p, p, p);
     }
 
@@ -186,14 +198,14 @@ final class HoldMenu extends FrameLayout {
         LinearLayout r = new LinearLayout(getContext());
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(10), dp(8), dp(10), dp(8));
-        r.setBackground(new Overlay.GlassBg(0x14FFFFFF, dp(20)));
-        r.addView(iconDisc(icon, iconColor, dp(36)));
+        r.setPadding(dp(12), dp(10), dp(12), dp(10));
+        r.setBackground(new Overlay.GlassBg(0x18FFFFFF, dp(22)));
+        r.addView(iconDisc(icon, iconColor, dp(38)));
         LinearLayout tx = new LinearLayout(getContext());
         tx.setOrientation(LinearLayout.VERTICAL);
-        tx.setPadding(dp(10), 0, 0, 0);
-        tx.addView(text(title, 15, Color.WHITE, true));
-        if (sub != null && !sub.isEmpty()) tx.addView(text(sub, 12, 0x99FFFFFF, false));
+        tx.setPadding(dp(12), 0, 0, 0);
+        tx.addView(text(title, 16, Color.WHITE, true));
+        if (sub != null && !sub.isEmpty()) tx.addView(text(sub, 12.5f, 0x99FFFFFF, false));
         r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
         if (tap != null) {
             r.setClickable(true);
@@ -203,7 +215,7 @@ final class HoldMenu extends FrameLayout {
             });
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(8);
+        lp.topMargin = dp(7);
         r.setLayoutParams(lp);
         return r;
     }
@@ -229,12 +241,82 @@ final class HoldMenu extends FrameLayout {
                     cb.on(idx);
                 }
             });
-            l.addView(t, new LinearLayout.LayoutParams(0, dp(34), 1f));
+            l.addView(t, new LinearLayout.LayoutParams(0, dp(38), 1f));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(8);
         l.setLayoutParams(lp);
         return l;
+    }
+
+    /** Video-style option stack: full-width glass pills, the chosen one solid white. */
+    private View pills(String[] names, String[] icons, int selected, final IntCb cb) {
+        final LinearLayout box = new LinearLayout(getContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        final int n = names.length;
+        final LinearLayout[] pl = new LinearLayout[n];
+        final TextView[] tv = new TextView[n];
+        final Icons.V[] ic = new Icons.V[n];
+        for (int i = 0; i < n; i++) {
+            final int idx = i;
+            LinearLayout r = new LinearLayout(getContext());
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(dp(18), 0, dp(18), 0);
+            if (icons != null && icons[i] != null) {
+                ic[i] = new Icons.V(getContext(), icons[i], Color.WHITE);
+                LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(22), dp(22));
+                ip.rightMargin = dp(12);
+                r.addView(ic[i], ip);
+            }
+            tv[i] = text(names[i], 16, Color.WHITE, true);
+            r.addView(tv[i], new LinearLayout.LayoutParams(0, -2, 1f));
+            r.setClickable(true);
+            r.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    paintPills(pl, tv, ic, idx);
+                    cb.on(idx);
+                }
+            });
+            r.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent e) { tilt(v, e, 4f); return false; }
+            });
+            pl[i] = r;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(48));
+            lp.topMargin = dp(i == 0 ? 6 : 7);
+            box.addView(r, lp);
+        }
+        paintPills(pl, tv, ic, selected);
+        return box;
+    }
+
+    private void paintPills(LinearLayout[] pl, TextView[] tv, Icons.V[] ic, int sel) {
+        for (int j = 0; j < pl.length; j++) {
+            boolean on = j == sel;
+            pl[j].setBackground(new Overlay.GlassBg(on ? 0xF5FFFFFF : 0x1EFFFFFF, dp(24)));
+            tv[j].setTextColor(on ? 0xFF1C1C1E : Color.WHITE);
+            if (ic[j] != null) ic[j].setColor(on ? 0xFF1C1C1E : 0xE6FFFFFF);
+        }
+    }
+
+    /** Plain icon + title row for the background menu (no box, like the reference). */
+    private View menuRow(String icon, String title, final Runnable tap) {
+        LinearLayout r = new LinearLayout(getContext());
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(8), 0, dp(8), 0);
+        Icons.V iv = new Icons.V(getContext(), icon, Color.WHITE);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(24), dp(24));
+        ip.rightMargin = dp(16);
+        r.addView(iv, ip);
+        r.addView(text(title, 17, Color.WHITE, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        r.setClickable(true);
+        r.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { tap.run(); } });
+        r.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) { tilt(v, e, 3f); return false; }
+        });
+        r.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(52)));
+        return r;
     }
 
     interface IntCb { void on(int v); }
@@ -342,7 +424,15 @@ final class HoldMenu extends FrameLayout {
         return f;
     }
 
+    private boolean keyHas(String... parts) {
+        String k = key.toLowerCase(Locale.ROOT);
+        for (String p : parts) if (k.contains(p)) return true;
+        return false;
+    }
+
     private void extras(final Context c) throws Throwable {
+        if (keyHas("timeout", "screen_off", "screenoff", "screen off")) { timeoutMenu(c); return; }
+        if (keyHas("timer", "stopwatch", "countdown") || (spec.startsWith("custom(") && keyHas("clock"))) { timerMenu(c); return; }
         if (nm.equals("wifi")) {
             android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) c.getSystemService(Context.WIFI_SERVICE);
             String cur = wm.getConnectionInfo() == null ? "" : String.valueOf(wm.getConnectionInfo().getSSID()).replace("\"", "");
@@ -390,7 +480,7 @@ final class HoldMenu extends FrameLayout {
         } else if (nm.equals("silent") || nm.equals("vibrate") || nm.equals("bell")) {
             final AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
             int m = am.getRingerMode();
-            col.addView(chips(new String[]{"Ring", "Vibrate", "Silent"}, m == AudioManager.RINGER_MODE_NORMAL ? 0 : m == AudioManager.RINGER_MODE_VIBRATE ? 1 : 2, new IntCb() {
+            col.addView(pills(new String[]{"Ring", "Vibrate", "Silent"}, new String[]{"bell", "vibrate", "silent"}, m == AudioManager.RINGER_MODE_NORMAL ? 0 : m == AudioManager.RINGER_MODE_VIBRATE ? 1 : 2, new IntCb() {
                 @Override public void on(int v) {
                     try { am.setRingerMode(v == 0 ? AudioManager.RINGER_MODE_NORMAL : v == 1 ? AudioManager.RINGER_MODE_VIBRATE : AudioManager.RINGER_MODE_SILENT); }
                     catch (Throwable t) { Hook.log("ringer: " + t); Overlay.tileCall(host.cl, tile, "click"); }
@@ -420,13 +510,152 @@ final class HoldMenu extends FrameLayout {
         } else if (nm.equals("moon")) {
             final android.app.NotificationManager nmg = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             int f = nmg.getCurrentInterruptionFilter();
-            col.addView(chips(new String[]{"Off", "Priority", "Alarms"}, f == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS ? 2 : f == android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY ? 1 : 0, new IntCb() {
+            col.addView(pills(new String[]{"Off", "Priority only", "Alarms only", "Total silence"}, new String[]{"bell", "moon", "alarm", "silent"},
+                    f == android.app.NotificationManager.INTERRUPTION_FILTER_NONE ? 3 : f == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS ? 2 : f == android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY ? 1 : 0, new IntCb() {
                 @Override public void on(int v) {
-                    try { nmg.setInterruptionFilter(v == 0 ? android.app.NotificationManager.INTERRUPTION_FILTER_ALL : v == 1 ? android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY : android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS); }
+                    int[] fl = {android.app.NotificationManager.INTERRUPTION_FILTER_ALL, android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                            android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS, android.app.NotificationManager.INTERRUPTION_FILTER_NONE};
+                    try { nmg.setInterruptionFilter(fl[v]); }
                     catch (Throwable t) { Hook.log("focus: " + t); Overlay.tileCall(host.cl, tile, "click"); }
                 }
             }));
         }
+    }
+
+    // ------------------------------------------------------------------ v4.8.0: screen timeout, timer, background menus
+    private void timeoutMenu(final Context c) {
+        final int[] ms = {15000, 30000, 60000, 120000, 300000, 600000, 1800000};
+        String[] names = {"15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes", "10 minutes", "30 minutes"};
+        int cur = 30000;
+        try { cur = android.provider.Settings.System.getInt(c.getContentResolver(), android.provider.Settings.System.SCREEN_OFF_TIMEOUT); }
+        catch (Throwable ignore) { }
+        int sel = 0, best = Integer.MAX_VALUE;
+        for (int i = 0; i < ms.length; i++) {
+            int dd = Math.abs(ms[i] - cur);
+            if (dd < best) { best = dd; sel = i; }
+        }
+        col.addView(section("Turn off after"));
+        col.addView(pills(names, null, sel, new IntCb() {
+            @Override public void on(int v) {
+                try { android.provider.Settings.System.putInt(c.getContentResolver(), android.provider.Settings.System.SCREEN_OFF_TIMEOUT, ms[v]); }
+                catch (Throwable t) { Hook.log("screen timeout: " + t); }
+            }
+        }));
+    }
+
+    /** Ruler dial: drag sideways to set minutes, with a tick of haptics per minute. */
+    private final class TimerDial extends View {
+        float val = 15f;
+        int lastTick = 15;
+        float downX, downVal;
+        final android.graphics.Paint tickP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Paint txtP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Path tri = new android.graphics.Path();
+        Runnable onChange;
+        TimerDial(Context c) {
+            super(c);
+            tickP.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            tickP.setStrokeWidth(dp(2));
+            txtP.setTextAlign(android.graphics.Paint.Align.CENTER);
+            txtP.setTextSize(dp(12) * 1f);
+            txtP.setTypeface(Fonts.medium(c));
+            setBackground(new Overlay.GlassBg(0x18FFFFFF, dp(22)));
+        }
+        int minutes() { return Math.max(1, Math.round(val)); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth(), hh = getHeight(), cx = w / 2f;
+            float ppm = w / 24f;                       // 24 minutes visible
+            int from = Math.max(0, (int) Math.floor(val - 13)), to = Math.min(180, (int) Math.ceil(val + 13));
+            float base = hh - dp(24);
+            for (int m = from; m <= to; m++) {
+                float x = cx + (m - val) * ppm;
+                float fade = 1f - Math.min(1f, Math.abs(x - cx) / (w / 2f));
+                int a = Math.round(255 * (0.25f + 0.75f * fade));
+                boolean big = m % 5 == 0;
+                tickP.setColor((a << 24) | 0xFFFFFF);
+                cv.drawLine(x, base, x, base - dp(big ? 30 : 17), tickP);
+                if (big) {
+                    txtP.setColor((a << 24) | 0xFFFFFF);
+                    cv.drawText(String.valueOf(m), x, base - dp(38), txtP);
+                }
+            }
+            tri.reset();
+            tri.moveTo(cx - dp(6), hh - dp(10));
+            tri.lineTo(cx + dp(6), hh - dp(10));
+            tri.lineTo(cx, hh - dp(18));
+            tri.close();
+            tickP.setColor(0xFFFFFFFF);
+            tickP.setStyle(android.graphics.Paint.Style.FILL);
+            cv.drawPath(tri, tickP);
+            tickP.setStyle(android.graphics.Paint.Style.STROKE);
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: downX = e.getX(); downVal = val; return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float ppm = getWidth() / 24f;
+                    val = Math.max(1f, Math.min(180f, downVal - (e.getX() - downX) / ppm));
+                    int mi = Math.round(val);
+                    if (mi != lastTick) { lastTick = mi; try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { } }
+                    invalidate();
+                    if (onChange != null) onChange.run();
+                    return true;
+                }
+                default: return true;
+            }
+        }
+    }
+
+    private void timerMenu(final Context c) {
+        col.addView(section("Timer"));
+        final TimerDial dial = new TimerDial(c);
+        LinearLayout.LayoutParams dp0 = new LinearLayout.LayoutParams(-1, dp(112));
+        dp0.topMargin = dp(8);
+        col.addView(dial, dp0);
+        LinearLayout bottom = new LinearLayout(c);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        bottom.setPadding(dp(2), dp(14), dp(2), dp(4));
+        TextView start = text("Start Timer", 16, 0xFF1C1C1E, true);
+        start.setGravity(Gravity.CENTER);
+        start.setBackground(new Overlay.GlassBg(0xFFFF9F0A, dp(22)));
+        start.setPadding(dp(20), 0, dp(20), 0);
+        bottom.addView(start, new LinearLayout.LayoutParams(-2, dp(44)));
+        View sp = new View(c);
+        bottom.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        final TextView time = text("15:00", 30, Color.WHITE, true);
+        bottom.addView(time, new LinearLayout.LayoutParams(-2, -2));
+        col.addView(bottom);
+        dial.onChange = new Runnable() { @Override public void run() { time.setText(String.format(Locale.US, "%d:00", dial.minutes())); } };
+        start.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    android.content.Intent it = new android.content.Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                            .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, dial.minutes() * 60)
+                            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    c.startActivity(it);
+                    host.closePage();
+                } catch (Throwable t) { Hook.log("start timer: " + t); Overlay.tileCall(host.cl, tile, "click"); }
+            }
+        });
+    }
+
+    private void buildBackground() {
+        col.removeAllViews();
+        col.setPadding(dp(10), dp(8), dp(10), dp(8));
+        col.addView(menuRow("square-pen", "Edit Controls", new Runnable() {
+            @Override public void run() { host.closePage(); host.editing = true; host.build(host.getWidth()); }
+        }));
+        col.addView(menuRow("layout-grid", "Tidy Up", new Runnable() {
+            @Override public void run() { host.closePage(); host.tidy(false); }
+        }));
+        col.addView(menuRow("refresh-cw", "Tidy Each Page", new Runnable() {
+            @Override public void run() { host.closePage(); host.tidy(true); }
+        }));
+        col.addView(menuRow("plus", "Add a Control", new Runnable() { @Override public void run() { host.showAddSheet(); } }));
+        col.addView(menuRow("settings", "Settings", new Runnable() { @Override public void run() { host.showSettingsSheet(); } }));
+        finish(250);
     }
 
     // ------------------------------------------------------------------ connectivity block menu
@@ -514,6 +743,10 @@ final class HoldMenu extends FrameLayout {
         card.setRotationX(-9f * tk);
         card.setRotationY(7f * side * tk);
         card.setLayerType(LAYER_TYPE_HARDWARE, null);
+        // v4.8.0: rows rise into place one after another while the card flies out of the tile
+        final int nRows = conn ? 0 : col.getChildCount();
+        final float rise = dp(12);
+        for (int i = 0; i < nRows; i++) { View ch = col.getChildAt(i); ch.setAlpha(0f); ch.setTranslationY(rise); }
         spring.start(0f, 0f, 1f, Motion.stiff() * springScale, Motion.ratio(), new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = s0 + (1f - s0) * v;
@@ -521,8 +754,17 @@ final class HoldMenu extends FrameLayout {
                 card.setAlpha(Math.max(0f, Math.min(1f, v * 3f)));
                 card.setRotationX((1f - v) * -9f * tk);
                 card.setRotationY((1f - v) * 7f * side * tk);
+                for (int i = 0; i < nRows; i++) {
+                    float t = Math.max(0f, Math.min(1f, (v - 0.10f - i * 0.05f) / 0.5f));
+                    View ch = col.getChildAt(i);
+                    if (ch != null) { ch.setAlpha(t); ch.setTranslationY((1f - t) * rise); }
+                }
             }
-        }, new Runnable() { @Override public void run() { card.setLayerType(LAYER_TYPE_NONE, null); Glint.play(card); } });
+        }, new Runnable() { @Override public void run() {
+            card.setLayerType(LAYER_TYPE_NONE, null);
+            for (int i = 0; i < col.getChildCount(); i++) { View ch = col.getChildAt(i); ch.setAlpha(1f); ch.setTranslationY(0f); }
+            Glint.play(card);
+        } });
         fadeScrim(0, 255, 150L);
     }
 
@@ -549,3 +791,4 @@ final class HoldMenu extends FrameLayout {
         a.start();
     }
 }
+
