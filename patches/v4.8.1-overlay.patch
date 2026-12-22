@@ -1,0 +1,74 @@
+diff --git a/src/cgx/coloros/Overlay.java b/src/cgx/coloros/Overlay.java
+index d5d3393..de79a4a 100644
+--- a/src/cgx/coloros/Overlay.java
++++ b/src/cgx/coloros/Overlay.java
+@@ -234,4 +234,11 @@ final class Overlay {
+             if (nativeAlpha > 0.95f) nativeWasOpaque = true;
+-            if (nativeWasOpaque && nativeAlpha < prevNativeAlpha - 0.001f) { closing = true; closeMotion(nativeAlpha); }
+-            else if (closing && nativeAlpha > prevNativeAlpha + 0.001f) { closeMotion(nativeAlpha); if (nativeAlpha > 0.99f) closing = false; }
++            if (nativeWasOpaque) {
++                // v4.8.1: progress follows the finger. A half swipe that is held (alpha still 1, panel already lifted) now
++                // shows the tiles half-closed and they come back if the finger returns.
++                float lift = Math.max(0f, -candidate.getTranslationY());
++                float cp = Math.max(1f - nativeAlpha, Math.min(1f, lift / dp(getContext(), 120)));
++                boolean opening = android.os.SystemClock.uptimeMillis() < openingUntil;   // the fly-in owns the tiles for its first 0.7 s
++                if (cp > 0.004f) { if (!opening) { closing = true; closeMotion(1f - cp); } }
++                else if (closing) { closeMotion(1f); closing = false; }
++            }
+             setAlpha(nativeWasOpaque ? nativeAlpha : 1f);
+@@ -1516,2 +1523,3 @@ final class Overlay {
+                 closing = false;
++                openingUntil = android.os.SystemClock.uptimeMillis() + 700L;
+                 if (editing || gridRef == null || layoutPrefs().getInt("open_anim", 1) == 0) return;
+@@ -1531,2 +1539,3 @@ final class Overlay {
+         boolean closing;
++        long openingUntil;
+ 
+@@ -1540,6 +1549,10 @@ final class Overlay {
+                 int row = Math.max(0, (v.getTop() - gBaseY) / Math.max(1, gRowH));
++                // the opening animation played backwards: lower rows start leaving first, each row a little later than the last
++                float pr = Math.max(0f, Math.min(1f, p * 1.4f - row * 0.07f));
++                pr = pr * pr * (3f - 2f * pr);
+                 v.animate().cancel();
+-                v.setAlpha(1f);
+-                v.setScaleX(1f - 0.22f * p); v.setScaleY(1f - 0.22f * p);
+-                v.setTranslationY(-p * (30 + row * 22) * d);
++                v.setAlpha(1f - 0.9f * pr);
++                float sc = 1f - 0.22f * pr;
++                v.setScaleX(sc); v.setScaleY(sc);
++                v.setTranslationY(-pr * (34 + row * 16) * d);
+             }
+@@ -2640,2 +2653,3 @@ final class Overlay {
+         boolean edgeHit;
++        final OverlapBlur ob = new OverlapBlur(this);
+         final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+@@ -2760,2 +2774,3 @@ final class Overlay {
+             else if (!atEdge) edgeHit = false;
++            if (!inPage && anim > 0) ob.update();
+             postInvalidateOnAnimation();
+@@ -2784,2 +2799,3 @@ final class Overlay {
+                     setTranslationY(0f); setScaleX(1f); setScaleY(1f);
++                    ob.release();
+                 }
+@@ -2799,2 +2815,3 @@ final class Overlay {
+                 push(true);
++                ob.release();
+                 if (onValue != null) onValue.run();
+@@ -3665,3 +3682,3 @@ final class Overlay {
+         int radius;
+-        final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
++        final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG), sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
+         final RectF rf = new RectF();
+@@ -3695,2 +3712,3 @@ final class Overlay {
+             rim.setStrokeWidth(Math.max(1f, b.width() * 0.008f + 0.8f));
++            sheen.setShader(new LinearGradient(0, b.top, 0, b.top + Math.max(1f, b.height() * 0.55f), 0x2CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+             rim.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
+@@ -3708,2 +3726,3 @@ final class Overlay {
+                 Glow.shape(c, rf, rad, f);
++                if (Glow.level > 0 && !Glow.cheap && (fill >>> 24) >= 0x14) Glow.shape(c, rf, rad, sheen);
+                 float h = rim.getStrokeWidth() / 2f;
+@@ -3716,3 +3735,3 @@ final class Overlay {
+ 
+-        @Override public void setAlpha(int a) { f.setAlpha(a); rim.setAlpha(a); }
++        @Override public void setAlpha(int a) { f.setAlpha(a); rim.setAlpha(a); sheen.setAlpha(a); }
+         @Override public void setColorFilter(ColorFilter cf) { }

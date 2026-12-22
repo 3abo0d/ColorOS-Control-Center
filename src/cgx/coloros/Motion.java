@@ -32,7 +32,7 @@ final class Motion {
      * Snappy / Smooth / Bouncy. Smooth = the reference module's panel-open spring (response 0.38 s, damping 0.82);
      * stiffness = (2 pi / response)^2.
      */
-    static float stiff() { return feel == 0 ? 480f : feel == 2 ? 210f : 300f; }
+    static float stiff() { return feel == 0 ? 440f : feel == 2 ? 190f : 225f; }
     /** v4.8.0: Smooth now overshoots a little (about 5 %) and settles without a second wobble, like the liquid-glass reference. */
     static float ratio() { return feel == 0 ? 0.85f : feel == 2 ? 0.52f : 0.70f; }
 

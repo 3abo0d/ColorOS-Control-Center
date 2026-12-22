@@ -276,6 +276,7 @@ final class HoldMenu extends FrameLayout {
                 @Override public void onClick(View v) {
                     paintPills(pl, tv, ic, idx);
                     cb.on(idx);
+                    headRefreshSoon();
                 }
             });
             r.setOnTouchListener(new View.OnTouchListener() {
@@ -377,21 +378,29 @@ final class HoldMenu extends FrameLayout {
         return s == 2 ? "On" : s == 1 ? "Off" : "Unavailable";
     }
 
-    private void buildTile() {
-        col.removeAllViews();
-        final Context c = getContext();
-        String title = label.isEmpty() ? Overlay.TileBtn.displayFallbackLabel(spec) : label;
-        if ("moon".equals(nm)) title = "Focus";
-        if (spec.contains("innerfake_device")) title = "Smart devices";
-        title = fix(title);
-        final boolean active = stateOf() == 2;
-        int color = nm.isEmpty() ? 0xFF0A84FF : Icons.colorFor(nm);
+    private String liveTitle() {
+        String t = label.isEmpty() ? Overlay.TileBtn.displayFallbackLabel(spec) : label;
+        try {
+            Object st = XposedHelpers.callMethod(tile, "getState");
+            Object l = XposedHelpers.getObjectField(st, "label");
+            if (l != null && String.valueOf(l).length() > 0) t = String.valueOf(l);
+        } catch (Throwable ignore) { }
+        if ("moon".equals(nm)) t = "Focus";
+        if (spec.contains("innerfake_device")) t = "Smart devices";
+        return fix(t);
+    }
 
-        // header: icon, name, state and a switch that drives the stock tile
+    /** Header row (icon, name, state, switch). Built from the live tile state so it can be rebuilt after a change. */
+    private LinearLayout makeHead(Context c) {
+        String title = liveTitle();
+        final boolean active = stateOf() == 2;
+        String hn = nm;
+        try { String n2 = Icons.nameFor(spec + " " + title.toLowerCase(Locale.ROOT)); if (n2 != null && !"moon".equals(nm)) hn = n2; } catch (Throwable ignore) { }
+        int color = hn.isEmpty() ? 0xFF0A84FF : Icons.colorFor(hn);
         LinearLayout head = new LinearLayout(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(4), dp(2), dp(4), dp(4));
-        head.addView(iconDisc(nm, active ? color : 0xFFFFFFFF, dp(44)));
+        head.addView(iconDisc(hn, active ? color : 0xFFFFFFFF, dp(44)));
         LinearLayout tx = new LinearLayout(c);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(dp(12), 0, 0, 0);
@@ -402,11 +411,34 @@ final class HoldMenu extends FrameLayout {
         head.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { Overlay.tileCall(host.cl, tile, "click"); h.postDelayed(new Runnable() { @Override public void run() { buildTile(); } }, 380L); }
         });
-        col.addView(head);
+        return head;
+    }
+
+    private final Runnable headRefresh = new Runnable() {
+        @Override public void run() {
+            try {
+                if (conn || tile == null || col.getChildCount() == 0 || getParent() == null) return;
+                col.removeViewAt(0);
+                col.addView(makeHead(getContext()), 0);
+            } catch (Throwable t) { Hook.log("head refresh: " + t); }
+        }
+    };
+
+    /** The stock tile updates a moment after we change the setting, so refresh the header twice. */
+    private void headRefreshSoon() {
+        h.removeCallbacks(headRefresh);
+        h.postDelayed(headRefresh, 320L);
+        h.postDelayed(headRefresh, 950L);
+    }
+
+    private void buildTile() {
+        col.removeAllViews();
+        final Context c = getContext();
+        col.addView(makeHead(c));
 
         try { extras(c); } catch (Throwable t) { Hook.log("holdmenu extras " + spec + ": " + t); }
 
-        col.addView(row("settings", 0xFFFFFFFF, "Settings", "Open " + title, new Runnable() {
+        col.addView(row("settings", 0xFFFFFFFF, "Settings", "Open " + liveTitle(), new Runnable() {
             @Override public void run() { host.closePage(); Overlay.tileCall(host.cl, tile, "longClick"); }
         }));
         finish(280);
@@ -669,7 +701,7 @@ final class HoldMenu extends FrameLayout {
                 Overlay.CC.findTile(all, used, "bt", "bluetooth"), Overlay.CC.findTile(all, used, "airplane", "flight"),
                 Overlay.CC.findTile(all, used, "quickshare", "quick_share", "share"), Overlay.CC.findTile(all, used, "hotspot", "tether"),
                 Overlay.CC.findTile(all, used, "vpn"), Overlay.CC.findTile(all, used, "nfc")};
-        int W = Math.min(host.getWidth() - dp(32), dp(330)) - 2 * dp(14), gap = dp(9), ch = dp(64);
+        int W = Math.min(host.getWidth() - dp(32), dp(330)) - 2 * dp(16), gap = dp(9), ch = dp(64);
         int n = 0;
         for (Object o : t) {
             if (o == null) continue;
