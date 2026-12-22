@@ -232,8 +232,15 @@ final class Overlay {
             // panel has been seen opaque, so a natively-transparent resting state can't blank us.
             float nativeAlpha = Math.max(0f, Math.min(1f, candidate.getAlpha()));
             if (nativeAlpha > 0.95f) nativeWasOpaque = true;
-            if (nativeWasOpaque && nativeAlpha < prevNativeAlpha - 0.001f) { closing = true; closeMotion(nativeAlpha); }
-            else if (closing && nativeAlpha > prevNativeAlpha + 0.001f) { closeMotion(nativeAlpha); if (nativeAlpha > 0.99f) closing = false; }
+            if (nativeWasOpaque) {
+                // v4.8.1: progress follows the finger. A half swipe that is held (alpha still 1, panel already lifted) now
+                // shows the tiles half-closed and they come back if the finger returns.
+                float lift = Math.max(0f, -candidate.getTranslationY());
+                float cp = Math.max(1f - nativeAlpha, Math.min(1f, lift / dp(getContext(), 120)));
+                boolean opening = android.os.SystemClock.uptimeMillis() < openingUntil;   // the fly-in owns the tiles for its first 0.7 s
+                if (cp > 0.004f) { if (!opening) { closing = true; closeMotion(1f - cp); } }
+                else if (closing) { closeMotion(1f); closing = false; }
+            }
             setAlpha(nativeWasOpaque ? nativeAlpha : 1f);
             // v4.3.0: the backdrop bitmap lives inside this view, so cancel the shade's own movement to keep it fixed on screen
             BackdropBlur bd = backdrop;
@@ -1514,6 +1521,7 @@ final class Overlay {
         void playOpen() {
             try {
                 closing = false;
+                openingUntil = android.os.SystemClock.uptimeMillis() + 700L;
                 if (editing || gridRef == null || layoutPrefs().getInt("open_anim", 1) == 0) return;
                 float d = getContext().getResources().getDisplayMetrics().density;
                 for (int i = 0; i < gridRef.getChildCount(); i++) {
@@ -1529,6 +1537,7 @@ final class Overlay {
         }
 
         boolean closing;
+        long openingUntil;
 
         /** While the shade is being closed, controls shrink and lift away row by row, following the finger. */
         void closeMotion(float open) {
@@ -1538,10 +1547,14 @@ final class Overlay {
             for (int i = 0; i < gridRef.getChildCount(); i++) {
                 View v = gridRef.getChildAt(i);
                 int row = Math.max(0, (v.getTop() - gBaseY) / Math.max(1, gRowH));
+                // the opening animation played backwards: lower rows start leaving first, each row a little later than the last
+                float pr = Math.max(0f, Math.min(1f, p * 1.4f - row * 0.07f));
+                pr = pr * pr * (3f - 2f * pr);
                 v.animate().cancel();
-                v.setAlpha(1f);
-                v.setScaleX(1f - 0.22f * p); v.setScaleY(1f - 0.22f * p);
-                v.setTranslationY(-p * (30 + row * 22) * d);
+                v.setAlpha(1f - 0.9f * pr);
+                float sc = 1f - 0.22f * pr;
+                v.setScaleX(sc); v.setScaleY(sc);
+                v.setTranslationY(-pr * (34 + row * 16) * d);
             }
         }
 
@@ -2638,6 +2651,7 @@ final class Overlay {
         float shown = -1f, refTop;
         int anim = 2;
         boolean edgeHit;
+        final OverlapBlur ob = new OverlapBlur(this);
         final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path clip = new Path();
         final RectF rf = new RectF();
@@ -2758,6 +2772,7 @@ final class Overlay {
             boolean atEdge = value <= 0f || value >= 1f;
             if (atEdge && !edgeHit) { edgeHit = true; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); }
             else if (!atEdge) edgeHit = false;
+            if (!inPage && anim > 0) ob.update();
             postInvalidateOnAnimation();
             push(false);
             if (onValue != null) onValue.run();
@@ -2782,6 +2797,7 @@ final class Overlay {
                 if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                     setTranslationY(0f); setScaleX(1f); setScaleY(1f);
+                    ob.release();
                 }
                 return true;
             }
@@ -2797,6 +2813,7 @@ final class Overlay {
                 removeCallbacks(longRun);
                 if (a == MotionEvent.ACTION_UP && !dragging) updateFromTouch(e, h);   // a plain tap sets the level
                 push(true);
+                ob.release();
                 if (onValue != null) onValue.run();
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 if (anim > 0) {
@@ -3663,7 +3680,7 @@ final class Overlay {
     static final class GlassBg extends Drawable {
         int fill;
         int radius;
-        final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG), sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF rf = new RectF();
         int glowColor = 0xFFFFFFFF;
         float glowStrength = 0.3f, touch;
@@ -3693,6 +3710,7 @@ final class Overlay {
 
         @Override protected void onBoundsChange(Rect b) {
             rim.setStrokeWidth(Math.max(1f, b.width() * 0.008f + 0.8f));
+            sheen.setShader(new LinearGradient(0, b.top, 0, b.top + Math.max(1f, b.height() * 0.55f), 0x2CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
             rim.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
                     Glow.level > 0 ? new int[]{0x70FFFFFF, 0x10FFFFFF, 0x48FFFFFF} : new int[]{0x48FFFFFF, 0x08FFFFFF, 0x2AFFFFFF},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
@@ -3706,6 +3724,7 @@ final class Overlay {
                 f.setColor(fill);
                 rf.set(b);
                 Glow.shape(c, rf, rad, f);
+                if (Glow.level > 0 && !Glow.cheap && (fill >>> 24) >= 0x14) Glow.shape(c, rf, rad, sheen);
                 float h = rim.getStrokeWidth() / 2f;
                 rf.set(b.left + h, b.top + h, b.right - h, b.bottom - h);
                 Glow.shape(c, rf, rad, rim);
@@ -3714,7 +3733,7 @@ final class Overlay {
             } catch (Throwable t) { /* skip */ }
         }
 
-        @Override public void setAlpha(int a) { f.setAlpha(a); rim.setAlpha(a); }
+        @Override public void setAlpha(int a) { f.setAlpha(a); rim.setAlpha(a); sheen.setAlpha(a); }
         @Override public void setColorFilter(ColorFilter cf) { }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
