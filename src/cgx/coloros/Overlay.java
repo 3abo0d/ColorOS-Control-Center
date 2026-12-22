@@ -2410,6 +2410,7 @@ final class Overlay {
                     tv.setGravity(Gravity.BOTTOM | Gravity.START);
                     grid.addView(tv, lp(x + tpad, y + hTile - dp(c, 62), wTile - 2 * tpad, dp(c, 50)));
                 } else {
+                    tv.setVisibility(View.GONE); // iOS: no captions under small circles
                     grid.addView(tv, lp(x - dp(c, 4), y + dia + dp(c, 3), dia + dp(c, 8), dp(c, 20)));
                 }
             }

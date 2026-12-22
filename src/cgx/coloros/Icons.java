@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.view.View;
 import java.util.HashMap;
 import java.util.Locale;
@@ -64,11 +65,67 @@ final class Icons {
         D.put("resize", "M 4 21 C 3.717 21 3.479 20.904 3.288 20.712 C 3.096 20.521 3 20.283 3 20 L 3 14 C 3 13.717 3.096 13.479 3.288 13.287 C 3.479 13.096 3.717 13 4 13 C 4.283 13 4.521 13.096 4.713 13.287 C 4.904 13.479 5 13.717 5 14 L 5 17.6 L 17.6 5 L 14 5 C 13.717 5 13.479 4.904 13.288 4.712 C 13.096 4.521 13 4.283 13 4 C 13 3.717 13.096 3.479 13.288 3.287 C 13.479 3.096 13.717 3 14 3 L 20 3 C 20.283 3 20.521 3.096 20.713 3.287 C 20.904 3.479 21 3.717 21 4 L 21 10 C 21 10.283 20.904 10.521 20.713 10.712 C 20.521 10.904 20.283 11 20 11 C 19.717 11 19.479 10.904 19.288 10.712 C 19.096 10.521 19 10.283 19 10 L 19 6.4 L 6.4 19 L 10 19 C 10.283 19 10.521 19.096 10.713 19.288 C 10.904 19.479 11 19.717 11 20 C 11 20.283 10.904 20.521 10.713 20.712 C 10.521 20.904 10.283 21 10 21 L 4 21 Z");
     }
 
+    static { D.put("mirror", ""); }
+
+    /** iOS-style icons drawn here (24x24 box); these override the Material paths of the same name. */
+    private static Path custom(String name) {
+        Path s = new Path(), dots = new Path();
+        float w = 2f;
+        switch (name) {
+            case "arrow-up-down": // cellular antenna
+                for (float r : new float[]{4.5f, 8.5f}) {
+                    s.addArc(new RectF(12 - r, 10 - r, 12 + r, 10 + r), -45, 90);
+                    s.addArc(new RectF(12 - r, 10 - r, 12 + r, 10 + r), 135, 90);
+                }
+                s.moveTo(12, 11); s.lineTo(12, 21);
+                dots.addCircle(12, 10, 2.1f, Path.Direction.CW);
+                break;
+            case "radio": // personal hotspot: two linked loops
+                s.addRoundRect(new RectF(2, 8, 14, 16), 4, 4, Path.Direction.CW);
+                s.addRoundRect(new RectF(10, 8, 22, 16), 4, 4, Path.Direction.CW);
+                w = 2.2f;
+                break;
+            case "nfc": // contactless waves
+                for (float r : new float[]{3, 7, 11, 15}) s.addArc(new RectF(4 - r, 12 - r, 4 + r, 12 + r), -40, 80);
+                break;
+            case "video": // screen recording: dot in a ring
+                s.addCircle(12, 12, 9.5f, Path.Direction.CW);
+                dots.addCircle(12, 12, 5.5f, Path.Direction.CW);
+                break;
+            case "mirror": // screen mirroring: two overlapping screens
+                s.moveTo(6, 15); s.lineTo(5, 15); s.quadTo(3, 15, 3, 13); s.lineTo(3, 6); s.quadTo(3, 4, 5, 4);
+                s.lineTo(15, 4); s.quadTo(17, 4, 17, 6); s.lineTo(17, 8);
+                s.addRoundRect(new RectF(8, 9, 22, 20), 2.5f, 2.5f, Path.Direction.CW);
+                break;
+            case "rotate": case "rotate-on": // lock inside a circular arrow
+                s.addArc(new RectF(2.5f, 2.5f, 21.5f, 21.5f), -60, 300);
+                s.addArc(new RectF(9.5f, 7.5f, 14.5f, 13.5f), 180, 180);
+                dots.addRoundRect(new RectF(8, 10.5f, 16, 16.5f), 1.5f, 1.5f, Path.Direction.CW);
+                Path head = new Path();
+                head.moveTo(9.7f, 2.4f); head.lineTo(6, 1.5f); head.lineTo(8.5f, 6); head.close();
+                dots.op(head, Path.Op.UNION);
+                break;
+            default:
+                return null;
+        }
+        Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        sp.setStyle(Paint.Style.STROKE);
+        sp.setStrokeWidth(w);
+        sp.setStrokeCap(Paint.Cap.ROUND);
+        sp.setStrokeJoin(Paint.Join.ROUND);
+        Path out = new Path();
+        sp.getFillPath(s, out);
+        out.op(dots, Path.Op.UNION);
+        return out;
+    }
+
     static float f(String s) { return Float.parseFloat(s); }
 
     static Path path(String name) {
         Path p = CACHE.get(name);
         if (p != null) return p;
+        p = custom(name);
+        if (p != null) { CACHE.put(name, p); return p; }
         String d = D.get(name);
         if (d == null) return null;
         p = new Path();
@@ -149,6 +206,7 @@ final class Icons {
         else if (has(s, "nfc")) n = "nfc";
         else if (has(s, "screenrecord", "screen_record", "record")) n = "video";
         else if (has(s, "screenshot")) n = "scan";
+        else if (has(s, "cast", "mirror")) n = "mirror";
         else if (has(s, "camera")) n = "camera";
         else if (has(s, "wallet")) n = "wallet";
         else if (has(s, "bright")) n = "sun";

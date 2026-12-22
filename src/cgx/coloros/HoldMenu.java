@@ -93,7 +93,8 @@ final class HoldMenu extends FrameLayout {
     static String fix(String t) {
         if (t == null) return "";
         String l = t.toLowerCase(Locale.ROOT);
-        if (l.contains("power saving") || l.contains("battery saver") || l.equals("power saver")) return "Low power mode";
+        if (l.contains("power saving") || l.contains("battery saver") || l.equals("power saver")) return "Low Power";
+        if (l.contains("high perf")) return "Performance";
         return t;
     }
 
