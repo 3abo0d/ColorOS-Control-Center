@@ -2116,9 +2116,28 @@ final class Overlay {
             }
         };
 
+        final Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (!isAttachedToWindow() || !isShown()) return;
+                try {
+                    if (!editing) {
+                        setListening(true);
+                        refreshAll();
+                        if (bright != null && !bright.dragging) bright.pull();
+                        if (vol != null && !vol.dragging) vol.pull();
+                        if (media != null && !media.polling) media.start();
+                        for (TileBtn t : btns.values()) t.invalidate();
+                    }
+                } catch (Throwable t) { Hook.log("live tick: " + t); }
+                main.postDelayed(this, 1000L);
+            }
+        };
+
         @Override public void onVisibilityAggregated(boolean visible) {
             super.onVisibilityAggregated(visible);
             main.removeCallbacks(onTop);
+            main.removeCallbacks(tick);
+            if (visible) main.postDelayed(tick, 1000L);
             if (visible) for (long ms : new long[]{0, 350, 700, 1100, 1600}) main.postDelayed(onTop, ms);
             try {
                 if (visible) {
@@ -2648,6 +2667,7 @@ final class Overlay {
                 Hook.log("tile icon fallback " + spec + ": " + t.getClass().getSimpleName());
             }
             if (dr == null) dr = rot ? SpecIcon.named("rotate-on", iconColor) : (spec.contains("innerfake_device") ? SpecIcon.named("house", iconColor) : new SpecIcon(key, iconColor));
+            if ("arrow-up-down".equals(nm)) dr = new SignalIcon(iconColor, signalLevel(getContext()));
             icon.setImageDrawable(dr);
             if (dr instanceof SpecIcon) icon.clearColorFilter(); else icon.setColorFilter(iconColor, PorterDuff.Mode.SRC_IN);
             if (labelView != null) {
@@ -2677,6 +2697,16 @@ final class Overlay {
                     labelView.setText(fit);
                 }
             }
+        }
+
+        static int signalLevel(Context c) {
+            try {
+                android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);
+                int sub = android.telephony.SubscriptionManager.getDefaultDataSubscriptionId();
+                if (sub >= 0) tm = tm.createForSubscriptionId(sub);
+                android.telephony.SignalStrength s = tm.getSignalStrength();
+                return s == null ? 0 : s.getLevel();
+            } catch (Throwable t) { return 4; }
         }
 
         static String displayFallbackLabel(String spec) {
@@ -2952,6 +2982,26 @@ final class Overlay {
         }
     }
 
+    /** Four cellular bars; bars above the current signal level are dimmed. */
+    static final class SignalIcon extends Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int color, level;
+        SignalIcon(int color, int level) { this.color = color; this.level = level; }
+        @Override public void draw(Canvas c) {
+            float u = getBounds().width() / 24f, x = getBounds().left, y = getBounds().top;
+            for (int i = 0; i < 4; i++) {
+                p.setColor(color);
+                if (i >= level) p.setAlpha(80);
+                c.drawRoundRect(x + (3 + i * 5f) * u, y + (15 - i * 3.3f) * u, x + (6.4f + i * 5f) * u, y + 20 * u, 1.1f * u, 1.1f * u, p);
+            }
+        }
+        @Override public int getIntrinsicWidth() { return 96; }
+        @Override public int getIntrinsicHeight() { return 96; }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(ColorFilter cf) { p.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     static final class Media extends FrameLayout {
         final ImageView art;
         final TextView title, sub;
@@ -2971,12 +3021,12 @@ final class Overlay {
         TextView pTitle, pSub, pTime, pTimeEnd;
         Glyph pPlay;
         SeekBar pSeek;
-        boolean sessionQueryLogged = false;
+        boolean sessionQueryLogged = false, polling = false;
         final Handler handler = new Handler(Looper.getMainLooper());
         final Runnable sessionPoll = new Runnable() {
             @Override public void run() {
                 try { refresh(); } catch (Throwable t) { Hook.log("media poll: " + t); }
-                handler.postDelayed(this, pageOpen() ? 500L : 1800L);
+                handler.postDelayed(this, pageOpen() ? 500L : 1000L);
             }
         };
         final MediaController.Callback cb = new MediaController.Callback() {
@@ -3045,11 +3095,13 @@ final class Overlay {
 
         void start() {
             // Deferred: session lookup must never run inside tile build / visibility callbacks.
+            polling = true;
             handler.removeCallbacks(sessionPoll);
             handler.postDelayed(sessionPoll, 700L);
         }
 
         void stop() {
+            polling = false;
             handler.removeCallbacks(sessionPoll);
             if (mc != null) {
                 try { mc.unregisterCallback(cb); } catch (Throwable ignore) { }
