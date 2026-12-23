@@ -587,11 +587,6 @@ final class Overlay {
         boolean capturing, replacing;
 
         void captureThen(final Runnable then) {
-            if (pager != null && android.os.Build.VERSION.SDK_INT >= 31) {
-                pager.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(55f, 55f, android.graphics.Shader.TileMode.CLAMP));
-                then.run();
-                return;
-            }
             if (capturing) return;
             if (!Motion.snap || snap != null || pager == null || getWidth() <= 0 || android.os.Build.VERSION.SDK_INT < 31) { then.run(); return; }
             final boolean[] fired = {false};
@@ -656,7 +651,6 @@ final class Overlay {
         }
 
         void hideSnap() {
-            if (pager != null && android.os.Build.VERSION.SDK_INT >= 31) pager.setRenderEffect(null);
             final ImageView sv = snap;
             if (sv == null) return;
             snap = null;
@@ -754,15 +748,15 @@ final class Overlay {
         void blurBehind(View except, boolean on) {
             try {
                 if (android.os.Build.VERSION.SDK_INT < 31) return;
-                android.graphics.RenderEffect fx = null; // v4.4.0: a live full-screen blur here cost every frame
-                for (int i = 0; i < getChildCount(); i++) { View ch = getChildAt(i); if (ch != except && ch.getTag() == null) ch.setRenderEffect(fx); }
+                android.graphics.RenderEffect fx = on ? android.graphics.RenderEffect.createBlurEffect(55f, 55f, android.graphics.Shader.TileMode.CLAMP) : null;
+                for (int i = 0; i < getChildCount(); i++) { View ch = getChildAt(i); if (ch != except && (!on || ch.getTag() == null)) ch.setRenderEffect(fx); }
             } catch (Throwable ignore) { }
         }
 
         void showPage(final View v) {
             if ((v instanceof HoldMenu || v instanceof SheetView || "media".equals(v.getTag())) && page == null && snap == null && Motion.snap) {
                 if (capturing) return;
-                captureThen(new Runnable() { @Override public void run() { showPageNow(v); } });
+                showPageNow(v);
             } else showPageNow(v);
         }
 
@@ -1776,7 +1770,7 @@ final class Overlay {
                 items.add(() -> Ui.segmented(c, "Menus open", new String[]{"Slide up", "Fly from touch"}, pf.getInt("fly_open", 1), i -> { pf.edit().putInt("fly_open", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Page switch from the bar", new String[]{"Vertical", "Fly in"}, pf.getInt("rail_fly", 1), i -> { pf.edit().putInt("rail_fly", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "iOS open animation", new String[]{"Off", "On"}, pf.getInt("open_anim", 1), i -> pf.edit().putInt("open_anim", i).apply()));
-                items.add(() -> Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom", 7), i -> { pf.edit().putInt("bg_zoom", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom_v2", 0), i -> { pf.edit().putInt("bg_zoom_v2", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Glass glint", new String[]{"Off", "On"}, pf.getInt("glint", 1), i -> { pf.edit().putInt("glint", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Tilt on page switch", new String[]{"Off", "On"}, pf.getInt("tilt_page", 1), i -> { pf.edit().putInt("tilt_page", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.seek(c, "Tilt angle (\u00b0)", 0, 25, pf.getInt("tilt_deg", Tilt.DEFAULT_DEG), i -> { pf.edit().putInt("tilt_deg", i).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
@@ -2533,6 +2527,7 @@ final class Overlay {
             super(c);
             this.tile = tile;
             bg = new GlassBg(0x0EFFFFFF, -1);
+            bg.rich = true;
             setBackground(bg);
             Glassify.apply(this, -1f, true, false);
             icon = new ImageView(c);
@@ -3799,6 +3794,7 @@ final class Overlay {
         final RectF rf = new RectF();
         int glowColor = 0xFFFFFFFF;
         float glowStrength = 0.3f, touch;
+        boolean rich;
 
         void setGlow(int color, float strength) {
             if (color != glowColor || strength != glowStrength) { glowColor = color; glowStrength = strength; invalidateSelf(); }
@@ -3827,7 +3823,7 @@ final class Overlay {
             rim.setStrokeWidth(Math.max(1f, b.width() * 0.008f + 0.8f));
             sheen.setShader(new LinearGradient(0, b.top, 0, b.top + Math.max(1f, b.height() * 0.55f), 0x2CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
             rim.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                    Glow.level > 0 ? new int[]{0xB8FFFFFF, 0x18FFFFFF, 0x80FFFFFF} : new int[]{0x48FFFFFF, 0x08FFFFFF, 0x2AFFFFFF},
+                    Glow.level > 0 && rich ? new int[]{0xB8FFFFFF, 0x18FFFFFF, 0x80FFFFFF} : Glow.level > 0 ? new int[]{0x70FFFFFF, 0x10FFFFFF, 0x48FFFFFF} : new int[]{0x48FFFFFF, 0x08FFFFFF, 0x2AFFFFFF},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         }
 
@@ -3837,7 +3833,7 @@ final class Overlay {
                 float half = Math.min(b.width(), b.height()) / 2f;
                 float rad = radius < 0 ? half : Math.min(radius, half);
                 rf.set(b);
-                if ((fill >>> 24) < 0x80) lens(c, rad);
+                if (rich && (fill >>> 24) < 0x80) lens(c, rad);
                 f.setColor(fill);
                 Glow.shape(c, rf, rad, f);
                 if (Glow.level > 0 && !Glow.cheap && (fill >>> 24) >= 0x14) Glow.shape(c, rf, rad, sheen);
@@ -3872,6 +3868,7 @@ final class Overlay {
             }
             v.getLocationInWindow(at);
             dst.set(-at[0], -at[1], root.getWidth() - at[0], root.getHeight() - at[1]);
+            if (!dst.contains(rf)) return; // never draw a half-covered tile
             lensClip.reset();
             if (Glow.squ(rf, rad)) Squircle.path(lensClip, rf, rad); else lensClip.addRoundRect(rf, rad, rad, Path.Direction.CW);
             c.save();

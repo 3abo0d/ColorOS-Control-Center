@@ -90,6 +90,6 @@ final class BackdropBlur extends View {
         if (prev != null) { paint.setAlpha(255); c.drawBitmap(prev, null, dst, paint); }
         paint.setAlpha(Math.round(255f * fade));
         c.drawBitmap(cur, null, dst, paint);
-        c.drawColor(0x24000000); // slightly darker behind, so the colour-boosted tiles stand out
+        c.drawColor(0x0C000000);
     }
 }

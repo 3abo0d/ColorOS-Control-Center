@@ -24,7 +24,7 @@ final class Motion {
             snap = p.getInt("snap_on", 1) == 1;
             snapPct = Math.max(0, Math.min(100, p.getInt("snap_blur", 50)));
             feel = Math.max(0, Math.min(2, p.getInt("feel", 1)));
-            zoom = Math.max(0, Math.min(15, p.getInt("bg_zoom", 0))) / 100f;
+            zoom = Math.max(0, Math.min(15, p.getInt("bg_zoom_v2", 0))) / 100f;
         } catch (Throwable ignore) { }
     }
 
