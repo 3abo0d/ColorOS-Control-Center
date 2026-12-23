@@ -1539,6 +1539,7 @@ final class Overlay {
 
         /** Controls fly in from the pull corner, row after row, and settle with a spring. */
         void playOpen() {
+        Hook.log("playOpen");
             try {
                 closing = false;
                 openingUntil = android.os.SystemClock.uptimeMillis() + 700L;
