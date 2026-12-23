@@ -3827,7 +3827,7 @@ final class Overlay {
             rim.setStrokeWidth(Math.max(1f, b.width() * 0.008f + 0.8f));
             sheen.setShader(new LinearGradient(0, b.top, 0, b.top + Math.max(1f, b.height() * 0.55f), 0x2CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
             rim.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                    Glow.level > 0 ? new int[]{0x70FFFFFF, 0x10FFFFFF, 0x48FFFFFF} : new int[]{0x48FFFFFF, 0x08FFFFFF, 0x2AFFFFFF},
+                    Glow.level > 0 ? new int[]{0xB8FFFFFF, 0x18FFFFFF, 0x80FFFFFF} : new int[]{0x48FFFFFF, 0x08FFFFFF, 0x2AFFFFFF},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         }
 
@@ -3836,8 +3836,9 @@ final class Overlay {
                 Rect b = getBounds();
                 float half = Math.min(b.width(), b.height()) / 2f;
                 float rad = radius < 0 ? half : Math.min(radius, half);
-                f.setColor(fill);
                 rf.set(b);
+                if ((fill >>> 24) < 0x80) lens(c, rad);
+                f.setColor(fill);
                 Glow.shape(c, rf, rad, f);
                 if (Glow.level > 0 && !Glow.cheap && (fill >>> 24) >= 0x14) Glow.shape(c, rf, rad, sheen);
                 float h = rim.getStrokeWidth() / 2f;
@@ -3846,6 +3847,38 @@ final class Overlay {
                 rf.set(b);
                 Glow.draw(c, rf, rad, glowColor, glowStrength + touch * 0.6f);
             } catch (Throwable t) { /* skip */ }
+        }
+
+        private static Paint lensPaint;
+        private final Path lensClip = new Path();
+        private final int[] at = new int[2];
+        private final RectF dst = new RectF();
+
+        /** Colour-rich glass: the blurred backdrop behind this tile, more saturated, brighter and slightly magnified. */
+        private void lens(Canvas c, float rad) {
+            Bitmap shot = ShadeShot.last();
+            if (shot == null || Glow.realBlur || !(getCallback() instanceof View)) return;
+            View v = (View) getCallback();
+            View root = v.getRootView();
+            if (root.getWidth() <= 0 || root.getHeight() <= 0) return;
+            if (lensPaint == null) {
+                android.graphics.ColorMatrix m = new android.graphics.ColorMatrix();
+                m.setSaturation(2.2f);
+                android.graphics.ColorMatrix lift = new android.graphics.ColorMatrix();
+                lift.setScale(1.18f, 1.18f, 1.18f, 1f);
+                m.postConcat(lift);
+                lensPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+                lensPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));
+            }
+            v.getLocationInWindow(at);
+            dst.set(-at[0], -at[1], root.getWidth() - at[0], root.getHeight() - at[1]);
+            lensClip.reset();
+            if (Glow.squ(rf, rad)) Squircle.path(lensClip, rf, rad); else lensClip.addRoundRect(rf, rad, rad, Path.Direction.CW);
+            c.save();
+            c.clipPath(lensClip);
+            c.scale(1.12f, 1.12f, rf.centerX(), rf.centerY());
+            c.drawBitmap(shot, null, dst, lensPaint);
+            c.restore();
         }
 
         @Override public void setAlpha(int a) { f.setAlpha(a); rim.setAlpha(a); sheen.setAlpha(a); }
