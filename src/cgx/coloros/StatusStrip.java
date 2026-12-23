@@ -80,19 +80,22 @@ final class StatusStrip extends View {
         if (!carrier.isEmpty()) { c.drawText(carrier, x, cy + 5 * d, p); x += p.measureText(carrier) + 6 * d; }
         if (wifi) Icons.draw(c, "wifi", x + 9 * d, cy, 19 * d, Color.WHITE);
 
-        float rx = getWidth() - 2 * d, bw = 25 * d, bh = 12 * d;
-        r.set(rx - bw - 2 * d, cy - bh / 2f, rx - 2 * d, cy + bh / 2f);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(1.2f * d);
-        p.setColor(0x99FFFFFF);
-        c.drawRoundRect(r, 3.6f * d, 3.6f * d, p);
+        /* Same solid iOS battery as the status bar module: dim body, level fill, half-moon tip. */
+        float rx = getWidth() - 2 * d, bw = 25.2f * d, bh = 13 * d, left = rx - bw - 2.3f * d;
+        int fill = charging ? 0xFF20C944 : (battery <= 20 ? 0xFFFF3B30 : Color.WHITE);
         p.setStyle(Paint.Style.FILL);
-        r.set(rx - 2 * d + 0.8f * d, cy - 2.2f * d, rx - 0.2f * d, cy + 2.2f * d);
-        c.drawRoundRect(r, d, d, p);
-        float inset = 1.8f * d, full = bw - 2 * inset;
-        p.setColor(charging ? 0xFF30D158 : (battery <= 20 ? 0xFFFF453A : Color.WHITE));
-        r.set(rx - bw - 2 * d + inset, cy - bh / 2f + inset, rx - bw - 2 * d + inset + full * Math.max(0.06f, battery / 100f), cy + bh / 2f - inset);
-        c.drawRoundRect(r, 2f * d, 2f * d, p);
+        p.setColor(battery >= 100 ? fill : 0x59FFFFFF);
+        float tip = left + bw + 1.15f * d;
+        r.set(tip - 1.15f * d, cy - 1.87f * d, tip + 1.15f * d, cy + 1.87f * d);
+        c.drawArc(r, -90, 180, true, p);
+        r.set(left, cy - bh / 2f, left + bw, cy + bh / 2f);
+        p.setColor(0x59FFFFFF);
+        if (battery < 100) c.drawRoundRect(r, 4.2f * d, 4.2f * d, p);
+        int clip = c.save();
+        c.clipRect(left, r.top, left + bw * battery / 100f, r.bottom);
+        p.setColor(fill);
+        c.drawRoundRect(r, 4.2f * d, 4.2f * d, p);
+        c.restoreToCount(clip);
         p.setColor(Color.WHITE);
         p.setTextAlign(Paint.Align.RIGHT);
         String pct = battery + "%";
