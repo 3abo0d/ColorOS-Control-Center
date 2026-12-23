@@ -55,7 +55,7 @@ final class ShadeShot {
                 if (out != null && !usable(out)) out = null;
                 if (out == null) { try { out = wallpaper(ctx); } catch (Throwable t) { Hook.log("shot: wallpaper failed: " + t); } }
                 if (out != null) {
-                    try { SnapBlur.blur(out, 1 + Math.round(Math.max(0, Math.min(100, blurPct)) / 100f * 5f)); } catch (Throwable t) { Hook.log("shot: blur " + t); }
+                    try { SnapBlur.blur(out, 2 + Math.round(Math.max(0, Math.min(100, blurPct)) / 100f * 6f)); } catch (Throwable t) { Hook.log("shot: blur " + t); }
                     last = out;
                 }
                 busy = false;

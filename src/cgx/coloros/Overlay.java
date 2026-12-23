@@ -908,7 +908,8 @@ final class Overlay {
 
         int[] sizeOf(String key) {
             switch (key) {
-                case "w:block": case "w:media": return new int[]{2, 2};
+                case "w:block": return new int[]{2, 2};
+                case "w:media": return new int[]{layoutPrefs().getString("tile_size_v2", "").contains("w:media:4x2") ? 4 : 2, 2};
                 case "w:bright": case "w:volume": return new int[]{1, 2};
                 default: break;
             }
@@ -1044,7 +1045,10 @@ final class Overlay {
             P.keys.clear(); P.kinds.clear(); P.tiles.clear(); P.pos.clear();
             if (widgets) {
                 String[] wk = {"w:block", "w:media", "w:bright", "w:volume"};
-                for (int i = 0; i < 4; i++) { P.keys.add(wk[i]); P.kinds.add(i + 1); P.tiles.add(null); }
+                for (int i = 0; i < 4; i++) {
+                    if (i == 0 && layoutPrefs().getInt("block_off", 0) == 1) continue;
+                    P.keys.add(wk[i]); P.kinds.add(i + 1); P.tiles.add(null);
+                }
             }
             for (Object t : poolPage) { P.keys.add(specOf(t)); P.kinds.add(0); P.tiles.add(t); }
             for (String pkg : appPkgs()) if (pageOf("app:" + pkg) == (P == pd[1] ? 1 : 0)) { P.keys.add("app:" + pkg); P.kinds.add(5); P.tiles.add(null); }
@@ -1118,6 +1122,17 @@ final class Overlay {
                     g.addView(vol, new FrameLayout.LayoutParams(-1, -1));
                 }
                 if (editing) setupWidgetEdit(P, g, idx);
+                if (editing && (kind == 1 || kind == 2)) {
+                    final int at0 = idx, wide = wTile > hTile * 3 / 2 ? 2 : 4;
+                    TextView badge = new TextView(c);
+                    badge.setText(kind == 1 ? "\u2212" : "\u2194"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
+                    badge.setGravity(Gravity.CENTER);
+                    badge.setBackground(new GlassBg(0x99000000, -1));
+                    badge.setContentDescription(kind == 1 ? "Remove connectivity block" : "Resize music player");
+                    if (kind == 1) badge.setOnClickListener(v -> { layoutPrefs().edit().putInt("block_off", 1).apply(); build(getWidth()); });
+                    else badge.setOnClickListener(v -> applySize(P, at0, wide, 2));
+                    grid.addView(badge, lp(kind == 1 ? tx - dp(c, 4) : tx + wTile - dp(c, 24), kind == 1 ? ty - dp(c, 4) : ty + hTile - dp(c, 24), dp(c, 28), dp(c, 28)));
+                }
             }
             if (editing) {
                 boolean plusDone = false;
@@ -1763,6 +1778,7 @@ final class Overlay {
                 items.add(() -> Ui.header(c, "Touch"));
                 items.add(() -> Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Haptic feedback", new String[]{"Off", "On"}, pf.getInt("haptics", 1), i -> { pf.edit().putInt("haptics", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Connectivity block", new String[]{"Show", "Hide"}, pf.getInt("block_off", 0), i -> { pf.edit().putInt("block_off", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
 
                 items.add(() -> Ui.header(c, "Layout"));
@@ -2090,8 +2106,18 @@ final class Overlay {
             setTranslationX(0f); setTranslationY(0f); setScaleX(1f); setScaleY(1f); setRotation(0f); setRotationX(0f); setAlpha(1f);
         }
 
+        final Runnable onTop = new Runnable() {
+            @Override public void run() {
+                if (!isAttachedToWindow() || !isShown()) return;
+                bringToFront();
+                if (backdrop != null) backdrop.refresh();
+            }
+        };
+
         @Override public void onVisibilityAggregated(boolean visible) {
             super.onVisibilityAggregated(visible);
+            main.removeCallbacks(onTop);
+            if (visible) for (long ms : new long[]{0, 350, 700, 1100, 1600}) main.postDelayed(onTop, ms);
             try {
                 if (visible) {
                     if (btns.isEmpty() && retries == 0) scheduleRetry();
@@ -2634,6 +2660,11 @@ final class Overlay {
                         labelView.setText(ss);
                     }
                 } else labelView.setText(title);
+                if (wideMode && title.length() >= 11) {
+                    android.text.SpannableString fit = new android.text.SpannableString(labelView.getText());
+                    fit.setSpan(new android.text.style.RelativeSizeSpan(0.86f), 0, title.length(), 0);
+                    labelView.setText(fit);
+                }
             }
         }
 
@@ -2922,6 +2953,15 @@ final class Overlay {
             addView(prev, pos(w / 6 - gb / 2, by, gb, gb));
             addView(play, pos(w / 2 - gb / 2, by, gb, gb));
             addView(next, pos(w * 5 / 6 - gb / 2, by, gb, gb));
+            if (w > h * 3 / 2) { // wide card: large art left, text and buttons right
+                int side = h - 2 * pad, x = pad + side + dp(c, 12), rw = w - x - pad;
+                art.setLayoutParams(pos(pad, pad, side, side));
+                title.setLayoutParams(pos(x, pad + dp(c, 6), rw, dp(c, 20)));
+                sub.setLayoutParams(pos(x, pad + dp(c, 28), rw, dp(c, 16)));
+                prev.setLayoutParams(pos(x + rw / 6 - gb / 2, by - dp(c, 6), gb, gb));
+                play.setLayoutParams(pos(x + rw / 2 - gb / 2, by - dp(c, 6), gb, gb));
+                next.setLayoutParams(pos(x + rw * 5 / 6 - gb / 2, by - dp(c, 6), gb, gb));
+            }
             prev.setOnClickListener(v -> transport("previous"));
             next.setOnClickListener(v -> transport("next"));
             play.setOnClickListener(v -> transport("toggle"));
@@ -3002,7 +3042,7 @@ final class Overlay {
                 if (TextUtils.isEmpty(t) && md != null) t = md.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
                 CharSequence a = md == null ? null : md.getText(MediaMetadata.METADATA_KEY_ARTIST);
                 String titleText = TextUtils.isEmpty(t) ? "Not Playing" : String.valueOf(t);
-                String artistText = a == null ? (mc == null ? "Tap to open music player" : mc.getPackageName()) : String.valueOf(a);
+                String artistText = a == null ? (mc == null ? "" : mc.getPackageName()) : String.valueOf(a);
                 title.setText(titleText);
                 sub.setText(artistText);
                 Bitmap bm = md == null ? null : md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);

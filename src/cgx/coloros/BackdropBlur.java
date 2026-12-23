@@ -42,7 +42,7 @@ final class BackdropBlur extends View {
         if (Overlay.Glow.realBlur) {
             if (radiusPx <= 0) return;
             radiusPx = Math.min(radiusPx, 40); // live blur cost grows with the radius
-            Drawable b = RealBlur.create(this, radiusPx, 0f, 0x22000000);
+            Drawable b = RealBlur.create(this, radiusPx, 0f, 0x0C000000);
             if (b != null) { setBackground(b); Glassify.register(b, radiusPx, 0.4f); }
             return;
         }
@@ -90,6 +90,6 @@ final class BackdropBlur extends View {
         if (prev != null) { paint.setAlpha(255); c.drawBitmap(prev, null, dst, paint); }
         paint.setAlpha(Math.round(255f * fade));
         c.drawBitmap(cur, null, dst, paint);
-        c.drawColor(0x2A000000);
+        c.drawColor(0x0C000000);
     }
 }

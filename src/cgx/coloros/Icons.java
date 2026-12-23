@@ -65,20 +65,21 @@ final class Icons {
         D.put("resize", "M 4 21 C 3.717 21 3.479 20.904 3.288 20.712 C 3.096 20.521 3 20.283 3 20 L 3 14 C 3 13.717 3.096 13.479 3.288 13.287 C 3.479 13.096 3.717 13 4 13 C 4.283 13 4.521 13.096 4.713 13.287 C 4.904 13.479 5 13.717 5 14 L 5 17.6 L 17.6 5 L 14 5 C 13.717 5 13.479 4.904 13.288 4.712 C 13.096 4.521 13 4.283 13 4 C 13 3.717 13.096 3.479 13.288 3.287 C 13.479 3.096 13.717 3 14 3 L 20 3 C 20.283 3 20.521 3.096 20.713 3.287 C 20.904 3.479 21 3.717 21 4 L 21 10 C 21 10.283 20.904 10.521 20.713 10.712 C 20.521 10.904 20.283 11 20 11 C 19.717 11 19.479 10.904 19.288 10.712 C 19.096 10.521 19 10.283 19 10 L 19 6.4 L 6.4 19 L 10 19 C 10.283 19 10.521 19.096 10.713 19.288 C 10.904 19.479 11 19.717 11 20 C 11 20.283 10.904 20.521 10.713 20.712 C 10.521 20.904 10.283 21 10 21 L 4 21 Z");
     }
 
-    static { D.put("mirror", ""); }
+    static { D.put("mirror", ""); D.put("airdrop", ""); }
 
     /** iOS-style icons drawn here (24x24 box); these override the Material paths of the same name. */
     private static Path custom(String name) {
         Path s = new Path(), dots = new Path();
         float w = 2f;
         switch (name) {
-            case "arrow-up-down": // cellular antenna
-                for (float r : new float[]{4.5f, 8.5f}) {
-                    s.addArc(new RectF(12 - r, 10 - r, 12 + r, 10 + r), -45, 90);
-                    s.addArc(new RectF(12 - r, 10 - r, 12 + r, 10 + r), 135, 90);
-                }
-                s.moveTo(12, 11); s.lineTo(12, 21);
-                dots.addCircle(12, 10, 2.1f, Path.Direction.CW);
+            case "arrow-up-down": // cellular bars, like the status bar
+                for (int i = 0; i < 4; i++)
+                    dots.addRoundRect(new RectF(3 + i * 5f, 15 - i * 3.3f, 6.4f + i * 5f, 20), 1.1f, 1.1f, Path.Direction.CW);
+                break;
+            case "airdrop":
+                for (float r : new float[]{4, 7, 10}) s.addArc(new RectF(12 - r, 12 - r, 12 + r, 12 + r), 125, 290);
+                dots.addCircle(12, 12, 1.8f, Path.Direction.CW);
+                w = 1.6f;
                 break;
             case "radio": // personal hotspot: two linked loops
                 s.addRoundRect(new RectF(2, 8, 14, 16), 4, 4, Path.Direction.CW);
@@ -159,7 +160,7 @@ final class Icons {
 
     static int colorFor(String n) {
         switch (n) {
-            case "wifi": case "bluetooth": case "refresh-cw": case "map-pin": case "nfc": return 0xFF0A84FF;
+            case "airdrop": case "wifi": case "bluetooth": case "refresh-cw": case "map-pin": case "nfc": return 0xFF0A84FF;
             case "plane": case "gauge": case "house": case "wallet": return 0xFFFF9F0A;
             case "arrow-up-down": case "radio": case "memory-stick": return 0xFF30D158;
             case "moon": return 0xFF7D7AFF;
@@ -197,7 +198,7 @@ final class Icons {
         else if (WORK.matcher(s).find() || has(s, "profile")) n = "briefcase";
         else if (has(s, "home", "device_control", "device contr")) n = "house";
         else if (has(s, "dark", "night")) n = "contrast";
-        else if (has(s, "quickshare", "quick_share", "quick share")) n = "refresh-cw";
+        else if (has(s, "quickshare", "quick_share", "quick share")) n = "airdrop";
         else if (has(s, "silent", "mute")) n = "silent";
         else if (has(s, "vibrat")) n = "vibrate";
         else if (RING.matcher(s).find() || has(s, "ringer", "sound mode", "soundmode")) n = "bell";
