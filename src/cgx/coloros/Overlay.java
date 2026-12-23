@@ -2138,7 +2138,7 @@ final class Overlay {
             main.removeCallbacks(onTop);
             main.removeCallbacks(tick);
             if (visible) main.postDelayed(tick, 1000L);
-            if (visible) for (long ms : new long[]{0, 350, 700, 1100, 1600}) main.postDelayed(onTop, ms);
+            if (visible) main.post(onTop);
             try {
                 if (visible) {
                     if (btns.isEmpty() && retries == 0) scheduleRetry();
