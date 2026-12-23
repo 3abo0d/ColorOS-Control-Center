@@ -163,6 +163,26 @@ final class Overlay {
         boolean listening = false, loggedTiles = false, ready = false;
 
         final Runnable refreshRun = new Runnable() { @Override public void run() { refreshAll(); } };
+
+        boolean buildQueued;
+        String lastSpecs;
+        final Runnable buildFlush = new Runnable() {
+            @Override public void run() {
+                buildQueued = false;
+                if (getWidth() > 0) build(getWidth());
+            }
+        };
+        void requestBuild() {
+            if (buildQueued) return;
+            buildQueued = true;
+            main.postDelayed(buildFlush, 80L);
+        }
+        String specSignature() {
+            StringBuilder sb = new StringBuilder();
+            for (Object t : readTiles()) sb.append(specOf(t)).append('|');
+            return sb.toString();
+        }
+        long lastOpenAt;
         final ViewTreeObserver.OnPreDrawListener keepHidden = new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
                 if (ready) for (View v : natives) if (v.getVisibility() != View.INVISIBLE) v.setVisibility(View.INVISIBLE);
@@ -322,7 +342,7 @@ final class Overlay {
                 value.append(spec.replace("|", ""));
             }
             layoutPrefs().edit().putString(PREF_TILE_ORDER, value.toString()).remove("tile_pos_v1").apply();
-            if (getWidth() > 0) build(getWidth());
+            requestBuild();
         }
 
         void showSizingDialog() {
@@ -375,14 +395,14 @@ final class Overlay {
                                 .putInt("tile_unit_dp", 56 + sizeBar.getProgress())
                                 .putInt("tile_gap_dp", 8 + gapBar.getProgress())
                                 .apply();
-                        if (getWidth() > 0) build(getWidth());
+                        requestBuild();
                     })
                     .setNeutralButton("Samsung reference", (dialog, which) -> {
                         layoutPrefs().edit()
                                 .putInt("tile_unit_dp", REF_TILE_UNIT_DP)
                                 .putInt("tile_gap_dp", REF_TILE_GAP_DP)
                                 .apply();
-                        if (getWidth() > 0) build(getWidth());
+                        requestBuild();
                     })
                     .setNegativeButton("Cancel", null).show();
         }
@@ -438,7 +458,7 @@ final class Overlay {
                                 value.append(order.get(i));
                             }
                             layoutPrefs().edit().putString(PREF_TILE_VISIBLE, value.toString()).apply();
-                            build(getWidth());
+                            requestBuild();
                         })
                         .setNeutralButton("Reorder", (dialog, which) -> showTileReorderDialog())
                         .setNegativeButton("Cancel", null)
@@ -462,7 +482,7 @@ final class Overlay {
                         .setItems(labels, (dialog, which) -> showTileMoveOptions(order, which))
                         .setNeutralButton("Reset order", (dialog, which) -> {
                             layoutPrefs().edit().remove(PREF_TILE_ORDER).apply();
-                            build(getWidth());
+                            requestBuild();
                         })
                         .setNegativeButton("Close", null).show();
             } catch (Throwable t) { Hook.log("tile reorder: " + t); }
@@ -547,7 +567,7 @@ final class Overlay {
                     while (it.hasNext()) if (pageOf(it.next()) == pg) it.remove();
                 }
                 writePos(m);
-                if (getWidth() > 0) build(getWidth());
+                requestBuild();
             } catch (Throwable t) { Hook.log("tidy: " + t); }
         }
 
@@ -693,7 +713,7 @@ final class Overlay {
         final List<int[]> lowerPos = new ArrayList<>();
         List<int[]> lowerCells = new ArrayList<>();
         List<Object> lastTiles = new ArrayList<>();
-        final Runnable rebuildRun = new Runnable() { @Override public void run() { if (getWidth() > 0) build(getWidth()); } };
+        final Runnable rebuildRun = new Runnable() { @Override public void run() { requestBuild(); } };
 
         int animLevel() { return layoutPrefs().getInt("anim_level", 2); }
 
@@ -813,7 +833,7 @@ final class Overlay {
                 sb.append(sp.replace("|", ""));
             }
             layoutPrefs().edit().putString(PREF_TILE_VISIBLE, sb.toString()).apply();
-            if (getWidth() > 0) build(getWidth());
+            requestBuild();
         }
 
         void reorderLower(int from, int to) {
@@ -983,7 +1003,7 @@ final class Overlay {
                     m.put(P.keys.get(h0), new int[]{me[0], me[1]});
                     m.put(myKey, new int[]{o[0], o[1]});
                     savePos(m);
-                    if (getWidth() > 0) build(getWidth());
+                    requestBuild();
                     return true;
                 }
             }
@@ -1008,7 +1028,7 @@ final class Overlay {
                 if (!placed) return false;
             }
             savePos(m);
-            if (getWidth() > 0) build(getWidth());
+            requestBuild();
             return true;
         }
 
@@ -1034,7 +1054,7 @@ final class Overlay {
             m.put(sp, new int[]{col, row});
             savePos(m);
             putSize(sp, nw, nh);
-            if (getWidth() > 0) build(getWidth());
+            requestBuild();
         }
 
         /** Lays out one page's widgets and tiles on the free-cell grid; returns the number of rows used. */
@@ -1331,7 +1351,7 @@ final class Overlay {
             StringBuilder sb = new StringBuilder();
             for (String id : order) { if (sb.length() > 0) sb.append('|'); sb.append(id).append(':').append(Boolean.TRUE.equals(wide.get(id)) ? 2 : 1); }
             layoutPrefs().edit().putString("conn_order_v1", sb.toString()).putString("conn_hidden_v1", String.join("|", hidden)).apply();
-            if (getWidth() > 0) build(getWidth());
+            requestBuild();
         }
 
         View buildConnPage(final Context c, List<Object> allTiles, int M, int layoutW, int top, int headH, float d) {
@@ -1447,7 +1467,7 @@ final class Overlay {
             if (!l.contains(pkg)) l.add(pkg);
             saveApps(l);
             setPageOf("app:" + pkg, page);
-            if (getWidth() > 0) build(getWidth());
+            requestBuild();
         }
 
         void removeAppTile(String pkg) {
@@ -1456,7 +1476,7 @@ final class Overlay {
             saveApps(l);
             removePos("app:" + pkg);
             setPageOf("app:" + pkg, 0);
-            if (getWidth() > 0) build(getWidth());
+            requestBuild();
         }
 
         void launchApp(String pkg) {
@@ -1522,6 +1542,8 @@ final class Overlay {
             try {
                 closing = false;
                 openingUntil = android.os.SystemClock.uptimeMillis() + 700L;
+        if (android.os.SystemClock.uptimeMillis() - lastOpenAt < 900L) return;
+        lastOpenAt = android.os.SystemClock.uptimeMillis();
                 if (editing || gridRef == null || layoutPrefs().getInt("open_anim", 1) == 0) return;
                 float d = getContext().getResources().getDisplayMetrics().density;
                 for (int i = 0; i < gridRef.getChildCount(); i++) {
@@ -1718,10 +1740,10 @@ final class Overlay {
                     ed.apply();
                     HoldMenu.load(pf);
                     Glassify.blur = pf.getInt("tile_blur", 1) != 0;
-                    if (getWidth() > 0) build(getWidth());
+                    requestBuild();
                 }));
-                items.add(() -> Ui.segmented(c, "Auto performance (drops to Fast if laggy)", new String[]{"Off", "On"}, pf.getInt("auto_perf", 1), i -> { pf.edit().putInt("auto_perf", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "FPS counter", new String[]{"Off", "On"}, pf.getInt("fps_meter", 0), i -> { pf.edit().putInt("fps_meter", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Auto performance (drops to Fast if laggy)", new String[]{"Off", "On"}, pf.getInt("auto_perf", 1), i -> { pf.edit().putInt("auto_perf", i).apply(); requestBuild(); }));
+                items.add(() -> Ui.segmented(c, "FPS counter", new String[]{"Off", "On"}, pf.getInt("fps_meter", 0), i -> { pf.edit().putInt("fps_meter", i).apply(); requestBuild(); }));
 
                 items.add(() -> Ui.header(c, "Look"));
                 items.add(() -> Ui.colors(c, "Accent color", new int[]{0, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFF64D2FF}, pf.getInt("accent_override", 0), i -> { pf.edit().putInt("accent_override", i).apply(); refreshAll(); }));
@@ -1729,21 +1751,21 @@ final class Overlay {
                 items.add(() -> Ui.segmented(c, "Corner style", new String[]{"Squircle", "Round"}, pf.getInt("corner_style", 1) == 1 ? 0 : 1, i -> {
                     pf.edit().putInt("corner_style", i == 0 ? 1 : 0).putInt("corner_lvl", i).apply();
                     HoldMenu.load(pf);
-                    if (getWidth() > 0) build(getWidth());
+                    requestBuild();
                 }));
-                items.add(() -> Ui.segmented(c, "Font (Custom = Download/cc-font.ttf)", new String[]{"Inter", "System", "Custom"}, pf.getInt("font_mode", 0), i -> { pf.edit().putInt("font_mode", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Status bar strip", new String[]{"Off", "On"}, pf.getInt("status_strip", 1), i -> { pf.edit().putInt("status_strip", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Font (Custom = Download/cc-font.ttf)", new String[]{"Inter", "System", "Custom"}, pf.getInt("font_mode", 0), i -> { pf.edit().putInt("font_mode", i).apply(); requestBuild(); }));
+                items.add(() -> Ui.segmented(c, "Status bar strip", new String[]{"Off", "On"}, pf.getInt("status_strip", 1), i -> { pf.edit().putInt("status_strip", i).apply(); requestBuild(); }));
 
                 items.add(() -> Ui.header(c, "Glass and blur"));
-                items.add(() -> Ui.seek(c, "Background blur (%)", 0, 100, pf.getInt("bg_blur", 60), i -> { pf.edit().putInt("bg_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.seek(c, "Background blur (%)", 0, 100, pf.getInt("bg_blur", 60), i -> { pf.edit().putInt("bg_blur", i).apply(); requestBuild(); }));
                 items.add(() -> Ui.segmented(c, "Blur behind menus (frozen snapshot, no lag)", new String[]{"Off", "On"}, pf.getInt("snap_on", 1), i -> { pf.edit().putInt("snap_on", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.seek(c, "Behind-menu blur (%)", 0, 100, pf.getInt("snap_blur", 50), i -> { pf.edit().putInt("snap_blur", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Tile frost (no FPS cost)", new String[]{"Off", "On"}, pf.getInt("tile_blur", 1), i -> { pf.edit().putInt("tile_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Edge refraction", new String[]{"Off", "Subtle", "Strong"}, pf.getInt("refraction", 1), i -> { pf.edit().putInt("refraction", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Live background blur (costs some FPS)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Tile frost (no FPS cost)", new String[]{"Off", "On"}, pf.getInt("tile_blur", 1), i -> { pf.edit().putInt("tile_blur", i).apply(); requestBuild(); }));
+                items.add(() -> Ui.segmented(c, "Edge refraction", new String[]{"Off", "Subtle", "Strong"}, pf.getInt("refraction", 1), i -> { pf.edit().putInt("refraction", i).apply(); requestBuild(); }));
+                items.add(() -> Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); requestBuild(); }));
+                items.add(() -> Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); requestBuild(); }));
+                items.add(() -> Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); requestBuild(); }));
+                items.add(() -> Ui.segmented(c, "Live background blur (costs some FPS)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); requestBuild(); }));
                 items.add(() -> Ui.segmented(c, "Live blur returns after paging", new String[]{"Fast", "Normal", "1 sec"}, pf.getInt("blur_delay", 1), i -> { pf.edit().putInt("blur_delay", i).apply(); Glassify.loadDelay(pf); }));
 
                 items.add(() -> Ui.header(c, "Motion"));
@@ -1763,14 +1785,14 @@ final class Overlay {
                 items.add(() -> Ui.header(c, "Touch"));
                 items.add(() -> Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Haptic feedback", new String[]{"Off", "On"}, pf.getInt("haptics", 1), i -> { pf.edit().putInt("haptics", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); requestBuild(); }));
 
                 items.add(() -> Ui.header(c, "Layout"));
-                items.add(() -> Ui.seek(c, "Tile size (dp)", 56, 80, pf.getInt("tile_unit_dp", REF_TILE_UNIT_DP), i -> { pf.edit().putInt("tile_unit_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.seek(c, "Spacing (dp)", 8, 24, pf.getInt("tile_gap_dp", REF_TILE_GAP_DP), i -> { pf.edit().putInt("tile_gap_dp", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.seek(c, "Tile size (dp)", 56, 80, pf.getInt("tile_unit_dp", REF_TILE_UNIT_DP), i -> { pf.edit().putInt("tile_unit_dp", i).apply(); requestBuild(); }));
+                items.add(() -> Ui.seek(c, "Spacing (dp)", 8, 24, pf.getInt("tile_gap_dp", REF_TILE_GAP_DP), i -> { pf.edit().putInt("tile_gap_dp", i).apply(); requestBuild(); }));
                 items.add(() -> Ui.button(c, "Reset layout", () -> {
                     pf.edit().remove("tile_pos_v1").remove("tile_size_v2").remove(PREF_TILE_ORDER).remove("conn_slots_v2").apply();
-                    if (getWidth() > 0) build(getWidth());
+                    requestBuild();
                 }));
                 items.add(() -> Ui.button(c, "Open Android settings", () -> {
                     try { c.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
@@ -1818,7 +1840,7 @@ final class Overlay {
             }
             if (span > 1) { if (sb.length() > 0) sb.append('|'); sb.append(spec).append(':').append(span); }
             layoutPrefs().edit().putString("tile_span_v1", sb.toString()).apply();
-            if (getWidth() > 0) build(getWidth());
+            requestBuild();
         }
 
         static String niceSpecName(String spec) {
@@ -1979,8 +2001,8 @@ final class Overlay {
                 new Dlg(c).setTitle("Connectivity block")
                         .setItems(items, (dialog, which) -> {
                             if (which < BLOCK_SLOTS) pickBlockSlot(which, tiles);
-                            else if (which == BLOCK_SLOTS) { layoutPrefs().edit().putInt("block_glass", (glass + 1) % 3).apply(); if (getWidth() > 0) build(getWidth()); }
-                            else { layoutPrefs().edit().remove("conn_slots_v2").remove("block_glass").apply(); if (getWidth() > 0) build(getWidth()); }
+                            else if (which == BLOCK_SLOTS) { layoutPrefs().edit().putInt("block_glass", (glass + 1) % 3).apply(); requestBuild(); }
+                            else { layoutPrefs().edit().remove("conn_slots_v2").remove("block_glass").apply(); requestBuild(); }
                         }).setNegativeButton("Close", null).show();
             } catch (Throwable t) { Hook.log("block customizer: " + t); }
         }
@@ -1998,7 +2020,7 @@ final class Overlay {
                             for (int i = 0; i < BLOCK_SLOTS; i++) next[i] = i < cur.length ? cur[i] : "";
                             next[slot] = specs.get(which);
                             layoutPrefs().edit().putString("conn_slots_v2", String.join("|", next)).apply();
-                            if (getWidth() > 0) build(getWidth());
+                            requestBuild();
                         }).setNegativeButton("Cancel", null).show();
             } catch (Throwable t) { Hook.log("pick block slot: " + t); }
         }
@@ -2022,7 +2044,7 @@ final class Overlay {
                         .setSingleChoiceItems(names, layoutPrefs().getInt("glow_level", 2), (dialog, which) -> {
                             layoutPrefs().edit().putInt("glow_level", which).apply();
                             dialog.dismiss();
-                            if (getWidth() > 0) build(getWidth());
+                            requestBuild();
                         }).setNegativeButton("Cancel", null).show();
             } catch (Throwable t) { Hook.log("glow picker: " + t); }
         }
@@ -2045,7 +2067,7 @@ final class Overlay {
                 try {
                     List<Object> t = readTiles();
                     if (retries < 3 || !t.isEmpty()) Hook.log("overlay retry #" + retries + ": tiles=" + t.size() + " specs=" + specCount());
-                    if (!t.isEmpty() && getWidth() > 0) { build(getWidth()); return; }
+                    if (!t.isEmpty() && getWidth() > 0) { requestBuild(); return; }
                 } catch (Throwable th) { Hook.log("retry: " + th); }
                 scheduleRetry();
             }
@@ -2063,13 +2085,13 @@ final class Overlay {
             main.postDelayed(retryRun, 300L + 250L * retries);
         }
 
-        void reload() { retries = 0; if (getWidth() > 0) build(getWidth()); }
+        void reload() { retries = 0; requestBuild(); }
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
             if (w > 0 && w != builtW) {
                 builtW = w;
-                post(new Runnable() { @Override public void run() { if (getWidth() > 0) build(getWidth()); } });
+                post(new Runnable() { @Override public void run() { requestBuild(); } });
             }
         }
 
@@ -2156,6 +2178,9 @@ final class Overlay {
         }
 
         void build(int w) {
+        String sig = specSignature();
+        if (w == builtW && sig.equals(lastSpecs)) { refreshAll(); return; }
+        lastSpecs = sig;
             try {
                 if (w <= 0) return;
                 List<Object> allTiles = readTiles();
@@ -2243,7 +2268,7 @@ final class Overlay {
                 edit.setBackground(new GlassBg(0x16FFFFFF, -1));
                 edit.setPadding(gb / 4, gb / 4, gb / 4, gb / 4);
                 edit.setContentDescription("Edit Control Center layout, tiles and colors");
-                edit.setOnClickListener(v -> { editing = !editing; closePage(); build(getWidth()); });
+                edit.setOnClickListener(v -> { editing = !editing; closePage(); requestBuild(); });
                 edit.setOnLongClickListener(v -> { showSettingsSheet(); return true; });
                 grid.addView(edit, lp(layoutW - M - 2 * gb - dp(c, 8), top + (headH - gb) / 2, gb, gb));
 
