@@ -587,6 +587,11 @@ final class Overlay {
         boolean capturing, replacing;
 
         void captureThen(final Runnable then) {
+            if (pager != null && android.os.Build.VERSION.SDK_INT >= 31) {
+                pager.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(55f, 55f, android.graphics.Shader.TileMode.CLAMP));
+                then.run();
+                return;
+            }
             if (capturing) return;
             if (!Motion.snap || snap != null || pager == null || getWidth() <= 0 || android.os.Build.VERSION.SDK_INT < 31) { then.run(); return; }
             final boolean[] fired = {false};
@@ -651,6 +656,7 @@ final class Overlay {
         }
 
         void hideSnap() {
+            if (pager != null && android.os.Build.VERSION.SDK_INT >= 31) pager.setRenderEffect(null);
             final ImageView sv = snap;
             if (sv == null) return;
             snap = null;
@@ -1092,12 +1098,12 @@ final class Overlay {
                         if (q[i] == null) continue;
                         int qd, qx, qy;
                         if (i < 3) {   // airplane, quick share, and the big Wi-Fi circle (bottom-left)
-                            qd = Math.round(halfMin * (i == 2 ? 0.84f : 0.70f));
+                            qd = Math.round(halfMin * 0.74f);
                             int[] cx = {0, hw, 0}, cy = {0, 0, hh};
                             qx = cx[i] + (hw - qd) / 2; qy = cy[i] + (hh - qd) / 2;
                         } else {       // centered 2x2 mini cluster in the bottom-right quarter
-                            qd = Math.round(halfMin * 0.42f);
-                            int clusterGap = Math.round(halfMin * 0.08f);
+                            qd = Math.round(halfMin * 0.36f);
+                            int clusterGap = Math.round(halfMin * 0.07f);
                             int groupW = 2 * qd + clusterGap;
                             int offsetX = Math.max(0, (hw - groupW) / 2);
                             int offsetY = Math.max(0, (hh - groupW) / 2);
@@ -1106,6 +1112,7 @@ final class Overlay {
                             qy = hh + offsetY + (k / 2) * (qd + clusterGap);
                         }
                         TileBtn qb = addTile(g, q[i], qx, qy, qd, false, c);
+                        qb.solid = true;
                         qb.onLong = new Runnable() { @Override public void run() { HoldMenu.openConn(CC.this, blockGroup); } };
                     }
                 } else if (kind == 2) {
@@ -1164,6 +1171,7 @@ final class Overlay {
                 @Override public void onClick(View v) {
                     savePos(freezeLayout(P));
                     removePos(spec);
+                    if (layoutPrefs().getInt("block_off", 0) == 1) layoutPrefs().edit().putString("block_gone", layoutPrefs().getString("block_gone", "") + "|" + spec).apply();
                     java.util.Set<String> vs = visibleSpecs(readTiles());
                     vs.remove(spec);
                     saveVisible(vs);
@@ -1778,7 +1786,7 @@ final class Overlay {
                 items.add(() -> Ui.header(c, "Touch"));
                 items.add(() -> Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Haptic feedback", new String[]{"Off", "On"}, pf.getInt("haptics", 1), i -> { pf.edit().putInt("haptics", i).apply(); HoldMenu.load(pf); }));
-                items.add(() -> Ui.segmented(c, "Connectivity block", new String[]{"Show", "Hide"}, pf.getInt("block_off", 0), i -> { pf.edit().putInt("block_off", i).apply(); if (getWidth() > 0) build(getWidth()); }));
+                items.add(() -> Ui.segmented(c, "Connectivity block", new String[]{"Show", "Hide"}, pf.getInt("block_off", 0), i -> { pf.edit().putInt("block_off", i).remove("block_gone").apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
 
                 items.add(() -> Ui.header(c, "Layout"));
@@ -2295,6 +2303,11 @@ final class Overlay {
                 for (String k : new String[]{"hotspot", "tether", "nfc", "location"})
                     for (Object o : allTiles) if (specOf(o).contains(k) && !connTiles.contains(o)) { connTiles.add(o); break; }
 
+                if (layoutPrefs().getInt("block_off", 0) == 1) {
+                    String gone = "|" + layoutPrefs().getString("block_gone", "") + "|";
+                    for (Object o : connTiles) if (!pool.contains(o) && !gone.contains("|" + specOf(o) + "|")) pool.add(o);
+                }
+
                 if (!customOrder) {
                     List<Object> first = new ArrayList<>();
                     Object[] pref = new Object[]{take(pool, "rotat", "orient"), take(pool, "dnd", "zen", "disturb", "focus", "moon"),
@@ -2504,6 +2517,7 @@ final class Overlay {
         Runnable onLong;
         Runnable onTap;
         boolean wideMode;
+        boolean solid;
         boolean held;
         float downX, downY;
         final Runnable holdRun = new Runnable() { @Override public void run() { held = true; fireLong(); } };
@@ -2614,7 +2628,9 @@ final class Overlay {
             final boolean rot = "rotate".equals(nm), silent = "silent".equals(nm);
             final int iconColor;
             if ((rot && !active) || silent) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked / silent = white tile, red icon
-            else if (style == 1) { bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
+            else if (style == 1 || solid) {
+                if (solid && (spec.contains("cell") || spec.contains("mobile") || spec.contains("sim") || spec.contains("data"))) activeColor = 0xFF30D158;
+                bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
             else { bg.setFill(0x16FFFFFF); iconColor = (active && !rot) ? typeColor : 0xF2FFFFFF; }
             bg.setGlow(0xFFFFFFFF, active ? 0.45f : 0.3f);
             Drawable dr = (rot && active) ? null : (SpecIcon.supports(key) ? new SpecIcon(key, iconColor) : null);
@@ -2886,6 +2902,61 @@ final class Overlay {
         }
     }
 
+    /** Thin seekable playback bar: elapsed, track with a soft glow, remaining. */
+    static final class PlayBar extends View {
+        private final Media m;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float d;
+        private float drag = -1f, x0, x1;
+
+        PlayBar(Context c, Media m) { super(c); this.m = m; d = c.getResources().getDisplayMetrics().density; }
+
+        private long duration() {
+            MediaMetadata md = m.mc == null ? null : m.mc.getMetadata();
+            return md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        }
+
+        private static String time(long ms) { long s = Math.max(0, ms) / 1000; return s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60; }
+
+        @Override protected void onDraw(Canvas c) {
+            long dur = duration(), at = 0;
+            PlaybackState ps = m.mc == null ? null : m.mc.getPlaybackState();
+            boolean playing = ps != null && ps.getState() == PlaybackState.STATE_PLAYING;
+            if (ps != null) {
+                at = ps.getPosition();
+                if (playing) at += (long) ((android.os.SystemClock.elapsedRealtime() - ps.getLastPositionUpdateTime()) * ps.getPlaybackSpeed());
+            }
+            at = Math.max(0, Math.min(dur, at));
+            float f = drag >= 0f ? drag : (dur > 0 ? (float) at / dur : 0f);
+            if (drag >= 0f) at = (long) (dur * f);
+            float cy = getHeight() / 2f, r = 2f * d;
+            p.setTextSize(9f * d);
+            p.setColor(0xB3FFFFFF);
+            String a = time(at), b = "-" + time(dur - at);
+            p.setTextAlign(Paint.Align.LEFT); c.drawText(a, 0, cy + 3f * d, p);
+            p.setTextAlign(Paint.Align.RIGHT); c.drawText(b, getWidth(), cy + 3f * d, p);
+            x0 = p.measureText(a) + 6f * d;
+            x1 = getWidth() - p.measureText(b) - 6f * d;
+            p.setColor(0x40FFFFFF); c.drawRoundRect(x0, cy - r, x1, cy + r, r, r, p);
+            float end = x0 + (x1 - x0) * f;
+            p.setColor(0x33FFFFFF); c.drawRoundRect(x0, cy - 2 * r, end, cy + 2 * r, 2 * r, 2 * r, p);
+            p.setColor(Color.WHITE); c.drawRoundRect(x0, cy - r, end, cy + r, r, r, p);
+            if (isShown()) postInvalidateDelayed(playing ? 500L : 1500L);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            long dur = duration();
+            if (dur <= 0 || x1 <= x0) return false;
+            int a = e.getActionMasked();
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            drag = Math.max(0f, Math.min(1f, (e.getX() - x0) / (x1 - x0)));
+            if (a == MotionEvent.ACTION_UP) m.mc.getTransportControls().seekTo((long) (dur * drag));
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) drag = -1f;
+            invalidate();
+            return true;
+        }
+    }
+
     static final class Media extends FrameLayout {
         final ImageView art;
         final TextView title, sub;
@@ -2953,14 +3024,17 @@ final class Overlay {
             addView(prev, pos(w / 6 - gb / 2, by, gb, gb));
             addView(play, pos(w / 2 - gb / 2, by, gb, gb));
             addView(next, pos(w * 5 / 6 - gb / 2, by, gb, gb));
+            PlayBar bar = new PlayBar(c, this);
+            addView(bar, pos(pad, by - dp(c, 17), w - 2 * pad, dp(c, 16)));
             if (w > h * 3 / 2) { // wide card: large art left, text and buttons right
                 int side = h - 2 * pad, x = pad + side + dp(c, 12), rw = w - x - pad;
                 art.setLayoutParams(pos(pad, pad, side, side));
                 title.setLayoutParams(pos(x, pad + dp(c, 6), rw, dp(c, 20)));
                 sub.setLayoutParams(pos(x, pad + dp(c, 28), rw, dp(c, 16)));
-                prev.setLayoutParams(pos(x + rw / 6 - gb / 2, by - dp(c, 6), gb, gb));
-                play.setLayoutParams(pos(x + rw / 2 - gb / 2, by - dp(c, 6), gb, gb));
-                next.setLayoutParams(pos(x + rw * 5 / 6 - gb / 2, by - dp(c, 6), gb, gb));
+                bar.setLayoutParams(pos(x, by - dp(c, 22), rw, dp(c, 18)));
+                prev.setLayoutParams(pos(x + rw / 6 - gb / 2, by, gb, gb));
+                play.setLayoutParams(pos(x + rw / 2 - gb / 2, by, gb, gb));
+                next.setLayoutParams(pos(x + rw * 5 / 6 - gb / 2, by, gb, gb));
             }
             prev.setOnClickListener(v -> transport("previous"));
             next.setOnClickListener(v -> transport("next"));
