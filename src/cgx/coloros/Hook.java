@@ -96,6 +96,7 @@ public class Hook implements IXposedHookLoadPackage, IXposedHookZygoteInit {
         try { hookProbe(cl); } catch (Throwable t) { log("hookProbe failed: " + t); }
         try { hookContainer(cl); } catch (Throwable t) { log("hookContainer failed: " + t); }
         try { hookRim(cl); } catch (Throwable t) { log("hookRim failed: " + t); }
+        try { PullZone.hook(); } catch (Throwable t) { log("pull zone failed: " + t); }
         try { hookSeparate(cl); } catch (Throwable t) { log("hookSeparate failed: " + t); }
     }
 
