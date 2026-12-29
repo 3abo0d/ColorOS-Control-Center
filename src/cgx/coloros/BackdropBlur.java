@@ -3,28 +3,31 @@ package cgx.coloros;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.RectF;
-import android.graphics.drawable.Drawable;
+import android.graphics.Shader;
+import android.util.DisplayMetrics;
 import android.view.View;
 
 /**
- * Full-screen backdrop behind the whole Control Center.
- * v4.3.0: by default this is a frozen, pre-blurred capture of what is behind the shade (see ShadeShot), drawn as one
- * bitmap, so there is no live blur cost. The old live BackgroundBlurDrawable is only used when "Live blur" is switched on.
+ * Full-screen backdrop behind the whole Control Center: one frozen, pre-blurred capture (see ShadeShot) under a dark dim.
+ * v4.9.0: it no longer works out its own position. It paints far past its bounds on every side (edge pixels repeat),
+ * so a mid-pull offset or a stale panel height cannot leave an uncovered strip. The live-blur path is gone.
  */
 final class BackdropBlur extends View {
     /** Shared pixel radius used by per-element glass, so tiles never blur less than the panel behind them. */
     static volatile int radiusPx;
+    private static final int DIM = 0x99000000;
     private final int pct;
     private Bitmap cur, prev;
     private float fade = 1f;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final RectF dst = new RectF();
+    private final Matrix matrix = new Matrix();
     private ValueAnimator anim;
 
-    /** Fast mode caps the radius: blur cost grows with it, and this is the one layer that is always on screen. */
+    /** Fast mode caps the radius: blur cost grows with it. */
     static int calc(int pct) { int r = Math.round(pct * 1.8f); return Glassify.quality == 0 ? Math.min(r, 60) : r; }
 
     BackdropBlur(Context c, int pct) {
@@ -39,20 +42,13 @@ final class BackdropBlur extends View {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         radiusPx = calc(pct);
-        if (Overlay.Glow.realBlur) {
-            if (radiusPx <= 0) return;
-            radiusPx = Math.min(radiusPx, 40); // live blur cost grows with the radius
-            Drawable b = RealBlur.create(this, radiusPx, 0f, 0x22000000);
-            if (b != null) { setBackground(b); Glassify.register(b, radiusPx, 0.4f); }
-            return;
-        }
         if (cur == null) cur = ShadeShot.last();
         refresh();
     }
 
     /** Takes a fresh capture (rate limited) and cross-fades to it. */
     void refresh() {
-        if (Overlay.Glow.realBlur || pct <= 0) return;
+        if (pct <= 0) return;
         ShadeShot.request(getContext(), pct, new ShadeShot.Done() {
             @Override public void on(Bitmap b) { if (b != null && isAttachedToWindow()) swap(b); }
         });
@@ -79,17 +75,22 @@ final class BackdropBlur extends View {
         if (anim != null) { anim.cancel(); anim = null; }
     }
 
+    private void cover(Canvas c, Bitmap b, int alpha, int w, int h) {
+        BitmapShader s = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        matrix.setScale(w / (float) b.getWidth(), h / (float) b.getHeight());
+        s.setLocalMatrix(matrix);
+        paint.setShader(s);
+        paint.setAlpha(alpha);
+        c.drawRect(-w, -h, 2 * w, 2 * h, paint);
+        paint.setShader(null);
+    }
+
     @Override protected void onDraw(Canvas c) {
-        if (cur == null || Overlay.Glow.realBlur) return;
-        View rv = getRootView();
-        int rw = rv.getWidth(), rh = rv.getHeight();
-        if (rw <= 0 || rh <= 0) { rw = getWidth(); rh = getHeight(); }
-        int[] loc = new int[2];
-        getLocationInWindow(loc);
-        dst.set(-loc[0], -loc[1], rw - loc[0], rh - loc[1]);
-        if (prev != null) { paint.setAlpha(255); c.drawBitmap(prev, null, dst, paint); }
-        paint.setAlpha(Math.round(255f * fade));
-        c.drawBitmap(cur, null, dst, paint);
-        c.drawColor(0x2A000000);
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int w = Math.max(getWidth(), dm.widthPixels), h = Math.max(getHeight(), dm.heightPixels);
+        if (prev != null) cover(c, prev, 255, w, h);
+        if (cur != null) cover(c, cur, Math.round(255f * fade), w, h);
+        paint.setColor(DIM);
+        c.drawRect(-w, -h, 2 * w, 2 * h, paint);
     }
 }
