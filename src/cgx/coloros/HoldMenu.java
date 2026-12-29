@@ -40,13 +40,13 @@ final class HoldMenu extends FrameLayout {
     private boolean conn;
 
     static float tiltScale = 1f, springScale = 1f;
-    static int holdMs = 250;
+    static int holdMs = 200;
 
     static void load(android.content.SharedPreferences p) {
         try {
             Tilt.load(p); Motion.load(p); tiltScale = Tilt.k(); Glassify.loadQuality(p); Glassify.loadDelay(p);
             springScale = new float[]{0.7f, 1f, 1.45f}[Math.max(0, Math.min(2, p.getInt("spring_lvl", 1)))];
-            holdMs = new int[]{160, 250, 420}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
+            holdMs = new int[]{140, 200, 360}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
             Overlay.Glow.squircle = p.getInt("corner_lvl", 0) == 0;
         } catch (Throwable ignore) { }
     }
@@ -87,13 +87,13 @@ final class HoldMenu extends FrameLayout {
         return null;
     }
 
-    static void performHaptic(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); }
+    static void performHaptic(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); }
 
     /** ColorOS calls it "Power saving"; we call it what iOS does. */
     static String fix(String t) {
         if (t == null) return "";
         String l = t.toLowerCase(Locale.ROOT);
-        if (l.contains("power saving") || l.contains("battery saver") || l.equals("power saver")) return "Low Power";
+        if (l.contains("power saving") || l.contains("battery saver") || l.equals("power saver")) return "Battery Saver";
         if (l.contains("high perf")) return "Performance";
         return t;
     }
@@ -141,6 +141,17 @@ final class HoldMenu extends FrameLayout {
             m.buildBackground();
             host.showPage(m);
         } catch (Throwable t) { Hook.log("holdmenu background: " + t); }
+    }
+
+    /** The + button's dropdown. */
+    static void openPlus(Overlay.CC host, View anchor) {
+        try {
+            if (host == null || host.getWidth() <= 0 || host.page != null) return;
+            HoldMenu m = new HoldMenu(host, anchor, 0f, 0f, null, false);
+            m.style = 3;
+            m.buildBackground();
+            host.showPage(m);
+        } catch (Throwable t) { Hook.log("plus menu: " + t); }
     }
 
     private HoldMenu(final Overlay.CC host, View anchor, float px, float py, Object tile, boolean conn) {
@@ -782,35 +793,44 @@ final class HoldMenu extends FrameLayout {
         }));
         col.addView(menuRow("plus", "Add a Control", new Runnable() { @Override public void run() { host.showAddSheet(); } }));
         col.addView(menuRow("settings", "Settings", new Runnable() { @Override public void run() { host.showSettingsSheet(); } }));
-        finish(250);
+        finish(style == 3 ? 190 : 250);
     }
 
     // ------------------------------------------------------------------ connectivity block menu
+    /** The block opens into the reference grid: airplane pill, four big squares, then pills. */
     private void buildConn() {
+        style = 2;
         col.removeAllViews();
+        col.setPadding(0, 0, 0, 0);
+        card.setBackground(null);
         final Context c = getContext();
         List<Object> all = host.readTiles();
         java.util.Set<Object> used = new java.util.HashSet<>();
-        Object[] t = {
-                Overlay.CC.findTile(all, used, "wifi", "wlan", "internet"), Overlay.CC.findTile(all, used, "cell", "mobile", "data"),
-                Overlay.CC.findTile(all, used, "bt", "bluetooth"), Overlay.CC.findTile(all, used, "airplane", "flight"),
-                Overlay.CC.findTile(all, used, "quickshare", "quick_share", "share"), Overlay.CC.findTile(all, used, "hotspot", "tether"),
-                Overlay.CC.findTile(all, used, "vpn"), Overlay.CC.findTile(all, used, "nfc")};
-        int W = Math.min(host.getWidth() - dp(32), dp(330)) - 2 * dp(16), gap = dp(9), ch = dp(64);
-        int n = 0;
-        for (Object o : t) {
+        String[][] want = {{"airplane", "flight"}, {"wifi", "wlan", "internet"}, {"quickshare", "quick_share", "share"},
+                {"cell", "mobile", "data"}, {"bt", "bluetooth"}, {"hotspot", "tether"}, {"vpn"}, {"location", "nfc"}};
+        int W = Math.min(host.getWidth() - dp(32), dp(292)), gap = dp(10), pill = dp(58), sq = (W - gap) / 2;
+        LinearLayout row = null;
+        for (int i = 0; i < want.length; i++) {
+            Object o = Overlay.CC.findTile(all, used, want[i]);
             if (o == null) continue;
-            // Full-width horizontal cards give the icon, title and On/Off state separate space.
-            ConnCard cc = new ConnCard(c, host.cl, o, true, W, ch);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(W, ch);
-            if (n > 0) lp.topMargin = gap;
-            col.addView(cc, lp);
+            boolean square = i >= 1 && i <= 4;
+            ConnCard cc = new ConnCard(c, host.cl, o, !square, square ? sq : W, square ? sq : pill);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(square ? sq : W, square ? sq : pill);
+            if (!square) { lp.topMargin = col.getChildCount() > 0 ? gap : 0; col.addView(cc, lp); row = null; }
+            else {
+                if (row == null || row.getChildCount() == 2) {
+                    row = new LinearLayout(c);
+                    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(W, sq);
+                    rp.topMargin = gap;
+                    col.addView(row, rp);
+                } else lp.leftMargin = gap;
+                row.addView(cc, lp);
+            }
             host.connCards.add(cc);
             cards.add(cc);
             try { Object st = XposedHelpers.callMethod(o, "getState"); if (st != null) cc.apply(st); } catch (Throwable ignore) { }
-            n++;
         }
-        finish(Math.min(host.getWidth() - dp(32), dp(330)));
+        finish(W);
     }
 
     // ------------------------------------------------------------------ placement and animation
@@ -841,6 +861,11 @@ final class HoldMenu extends FrameLayout {
             anchor.getLocationInWindow(a); host.getLocationInWindow(o);
             cardLeft = Math.max(dp(8), Math.min(host.getWidth() - w - dp(8), a[0] - o[0] + anchor.getWidth() - w));
             cardTop = Math.max(dp(8), a[1] - o[1] - ch - dp(7));
+        } else if (style == 3 && anchor != null) {
+            int[] a = new int[2], o = new int[2];
+            anchor.getLocationInWindow(a); host.getLocationInWindow(o);
+            cardLeft = Math.max(dp(8), a[0] - o[0]);
+            cardTop = a[1] - o[1] + anchor.getHeight() + dp(6);
         } else if (style == 2) {
             cardLeft = (host.getWidth() - w) / 2;
             cardTop = Math.max(dp(60), Math.round(hostH * 0.4f) - ch / 2);
@@ -872,9 +897,8 @@ final class HoldMenu extends FrameLayout {
     float originY() { return oy; }
 
     void animateIn() {
-        if (Tilt.haptic) { try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) { } }
         if (anchor != null && Motion.fly && from != null) {
-            boolean small = style == 1;
+            boolean small = style == 1 || style == 3;
             setBackgroundColor(small ? 0x66000000 : 0x99000000);
             View caption = anchor instanceof Overlay.TileBtn ? ((Overlay.TileBtn) anchor).labelView : null;
             grow = new Grow(host, this, card, card.getChildAt(0), anchor, caption, d * (small ? 16 : 34),

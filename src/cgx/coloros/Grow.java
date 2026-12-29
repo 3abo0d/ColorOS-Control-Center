@@ -49,7 +49,7 @@ final class Grow {
             @Override public void run() {
                 measure();
                 apply(0f);
-                spring.start(0f, 0f, 1f, 330f * HoldMenu.springScale, 0.74f, new SpringDriver.Update() {
+                spring.start(0f, 0f, 1f, 600f * HoldMenu.springScale, 0.80f, new SpringDriver.Update() {
                     @Override public void on(float v) { apply(v); }
                 }, new Runnable() { @Override public void run() { settle(); } });
             }
@@ -58,7 +58,7 @@ final class Grow {
 
     void close(final Runnable end) {
         if (!ready) { restore(); end.run(); return; }
-        spring.start(now, 0f, 0f, Motion.CLOSE_K, Motion.CLOSE_R, new SpringDriver.Update() {
+        spring.start(now, 0f, 0f, 900f, 0.95f, new SpringDriver.Update() {
             @Override public void on(float v) { apply(Math.max(0f, v)); }
         }, new Runnable() { @Override public void run() { restore(); end.run(); } });
     }
@@ -115,7 +115,7 @@ final class Grow {
 
     /** Blur in 4 px steps: a new RenderEffect only when it visibly changes. */
     private void blur(float k) {
-        int px = Math.round(blurPx * k / 4f) * 4;
+        int px = Math.round(blurPx * k / 8f) * 8;
         if (px == lastBlur || Build.VERSION.SDK_INT < 31 || host.page != page && host.page != null) return;
         lastBlur = px;
         RenderEffect fx = px <= 0 ? null : RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP);

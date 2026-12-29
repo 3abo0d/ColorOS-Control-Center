@@ -72,6 +72,18 @@ final class Overlay {
     static final int REF_TILE_UNIT_DP = 72;
     static final int REF_TILE_GAP_DP = 14;
 
+    /** The reference layout is drawn on a 360 dp wide screen; give our views a density that makes that true here. */
+    static Context scaled(Context base) {
+        try {
+            android.util.DisplayMetrics dm = base.getResources().getDisplayMetrics();
+            android.view.ContextThemeWrapper w = new android.view.ContextThemeWrapper(base, base.getTheme());
+            android.content.res.Configuration o = new android.content.res.Configuration();
+            o.densityDpi = Math.round(Math.min(dm.widthPixels, dm.heightPixels) * 160f / 360f);
+            w.applyOverrideConfiguration(o);
+            return w;
+        } catch (Throwable t) { Hook.log("scale: " + t); return base; }
+    }
+
     static void attach(Object controller, View rootView, ClassLoader cl) {
         try {
             if (!(rootView instanceof ViewGroup)) return;
@@ -89,7 +101,7 @@ final class Overlay {
             if (interactor == null) { Hook.log("overlay: currentTilesInteractor is null"); return; }
             List<View> natives = new ArrayList<>();
             for (int i = 0; i < root.getChildCount(); i++) natives.add(root.getChildAt(i));
-            CC cc = new CC(root.getContext(), cl, interactor, natives);
+            CC cc = new CC(scaled(root.getContext()), cl, interactor, natives);
             cc.setTag(TAG_CC);
             root.addView(cc, new ViewGroup.LayoutParams(-1, -1));
             Hook.log("overlay attached over " + natives.size() + " native child(ren)");
@@ -2363,7 +2375,7 @@ final class Overlay {
                 edit.setBackground(new GlassBg(0x1CFFFFFF, -1));
                 edit.setPadding(gb / 5, gb / 5, gb / 5, gb / 5);
                 edit.setContentDescription("Edit Control Center, hold for settings");
-                edit.setOnClickListener(v -> { editing = !editing; closePage(); build(getWidth()); });
+                edit.setOnClickListener(v -> { if (editing) { editing = false; closePage(); build(getWidth()); } else HoldMenu.openPlus(this, v); });
                 edit.setOnLongClickListener(v -> { showSettingsSheet(); return true; });
                 grid.addView(edit, lp(side, Math.round(18 * d), gb, gb));
                 Glyph power = new Glyph(c, Glyph.POWER, Color.WHITE);
@@ -2387,6 +2399,12 @@ final class Overlay {
 
                 if (layoutPrefs().getInt("mig_redesign", 0) == 0) {
                     applyRedesign(allTiles);
+                    build(w);
+                    return;
+                }
+
+                if (layoutPrefs().getInt("mig_scale", 0) == 0) {
+                    layoutPrefs().edit().putInt("tile_unit_dp", 60).putInt("tile_gap_dp", 15).putInt("mig_scale", 1).commit();
                     build(w);
                     return;
                 }
@@ -2622,6 +2640,19 @@ final class Overlay {
         Runnable onLong;
         Runnable onTap;
         boolean wideMode;
+        View disc;
+
+        private void addDisc(int size, int left, int top, int gravity) {
+            disc = new View(getContext());
+            disc.setBackground(new GlassBg(0x26FFFFFF, -1));
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(size, size, gravity);
+            p.leftMargin = left; p.topMargin = top;
+            addView(disc, 0, p);
+            FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Math.round(size * 0.56f), Math.round(size * 0.56f), gravity);
+            ip.leftMargin = left + Math.round(size * 0.22f);
+            ip.topMargin = gravity == (Gravity.TOP | Gravity.START) ? top + Math.round(size * 0.22f) : 0;
+            icon.setLayoutParams(ip);
+        }
         boolean solid;
         boolean held;
         float downX, downY;
@@ -2694,21 +2725,14 @@ final class Overlay {
 
         void setTall(int dia) {
             wideMode = true;
-            int pad = Math.round(dia * 0.23f);
-            FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) icon.getLayoutParams();
-            ip.gravity = Gravity.TOP | Gravity.START;
-            ip.leftMargin = pad; ip.topMargin = pad / 2;
-            icon.setLayoutParams(ip);
+            int m = Math.round(dia * 0.2f);
+            addDisc(Math.round(dia * 0.7f), m, m, Gravity.TOP | Gravity.START);
             bg.setRadius(Math.round(34 * getContext().getResources().getDisplayMetrics().density));
         }
 
         void setWide(int dia) {
             wideMode = true;
-            int pad = Math.round(dia * 0.23f);
-            FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) icon.getLayoutParams();
-            ip.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-            ip.leftMargin = pad;
-            icon.setLayoutParams(ip);
+            addDisc(Math.round(dia * 0.74f), Math.round(dia * 0.13f), 0, Gravity.START | Gravity.CENTER_VERTICAL);
         }
 
         void apply(Object st) {
@@ -2735,11 +2759,12 @@ final class Overlay {
             int style = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("active_style", 0);
             final boolean rot = "rotate".equals(nm), silent = "silent".equals(nm);
             final int iconColor;
-            if ((rot && !active) || silent) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked / silent = white tile, red icon
+            if (rot && wideMode) { bg.setFill(0x22FFFFFF); iconColor = active ? Color.WHITE : 0xFF0A84FF; }   // text stays readable: never a white slab
+            else if (((rot && !active) || silent) && !wideMode) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked / silent = white tile, red icon
             else if (style == 1 || solid) {
                 if (solid && (spec.contains("cell") || spec.contains("mobile") || spec.contains("sim") || spec.contains("data"))) activeColor = 0xFF30D158;
                 bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
-            else { bg.setFill(0x16FFFFFF); iconColor = (active && !rot) ? typeColor : 0xF2FFFFFF; }
+            else { bg.setFill(0x22FFFFFF); iconColor = (active && !rot) ? typeColor : 0xF2FFFFFF; }
             bg.setGlow(0xFFFFFFFF, active ? 0.45f : 0.3f);
             Drawable dr = (rot && active) ? null : (SpecIcon.supports(key) ? new SpecIcon(key, iconColor) : null);
             try {
@@ -2770,13 +2795,23 @@ final class Overlay {
                     Object label = XposedHelpers.getObjectField(st, "label");
                     title = label == null ? displayFallbackLabel(spec) : String.valueOf(label);
                 } catch (Throwable t) { title = displayFallbackLabel(spec); }
-                if ("moon".equals(nm)) title = "Focus";
                 title = HoldMenu.fix(title);
+                if ("moon".equals(nm)) title = wideMode ? "Do Not\nDisturb" : "Do Not Disturb";
+                if (rot) title = "Rotation Lock";
+                final boolean ringer = "bell".equals(nm) || "vibrate".equals(nm) || silent;
+                if (ringer) title = "Ringer";
                 if (spec.contains("innerfake_device")) title = "Smart devices";
                 if (wideMode) {
                     String sub = "";
                     try { Object sl = XposedHelpers.getObjectField(st, "secondaryLabel"); if (sl != null) sub = String.valueOf(sl); } catch (Throwable ignore) { }
                     if (sub.isEmpty() && state != 0 && !spec.contains("innerfake")) sub = state == 2 ? "On" : "Off";
+                    if (ringer) {
+                        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+                        int m = am.getRingerMode();
+                        sub = m == AudioManager.RINGER_MODE_NORMAL ? "Sound" : m == AudioManager.RINGER_MODE_VIBRATE ? "Vibrate" : "Mute";
+                    }
+                    if (rot) { sub = ""; }
+                    if ("moon".equals(nm) && !active) sub = "";
                     if (sub.isEmpty()) labelView.setText(title);
                     else {
                         android.text.SpannableString ss = new android.text.SpannableString(title + "\n" + sub);
@@ -2785,7 +2820,7 @@ final class Overlay {
                         labelView.setText(ss);
                     }
                 } else labelView.setText(title);
-                if (wideMode && title.length() >= 11) {
+                if (wideMode && title.length() >= 11 && !rot && !"moon".equals(nm)) {
                     android.text.SpannableString fit = new android.text.SpannableString(labelView.getText());
                     fit.setSpan(new android.text.style.RelativeSizeSpan(0.86f), 0, title.length(), 0);
                     labelView.setText(fit);
@@ -2854,14 +2889,11 @@ final class Overlay {
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
-                TextView title = new TextView(c);
-                title.setText(isVol ? "Volume" : "Brightness");
-                title.setTextColor(Color.WHITE); title.setTextSize(24); title.setTypeface(Fonts.semi(c));
-                col.addView(title, new LinearLayout.LayoutParams(-2, -2));
+                col.addView(new Icons.V(c, isVol ? "volume-2" : "sun", Color.WHITE), new LinearLayout.LayoutParams(Math.round(30 * d), Math.round(30 * d)));
                 final Slider big = new Slider(c, isVol);
                 big.inPage = true;
-                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Math.round(176 * d), Math.round(372 * d));
-                bp.topMargin = Math.round(20 * d);
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Math.round(112 * d), Math.round(316 * d));
+                bp.topMargin = Math.round(34 * d);
                 col.addView(big, bp);
                 final TextView pct = new TextView(c);
                 pct.setTextColor(0xCCFFFFFF); pct.setTextSize(18); pct.setTypeface(Fonts.medium(c));
@@ -2869,10 +2901,11 @@ final class Overlay {
                 big.onValue = new Runnable() { @Override public void run() { pct.setText(Math.round(big.value * 100) + "%"); } };
                 LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
                 pp.topMargin = Math.round(16 * d);
+                pct.setVisibility(View.GONE);
                 col.addView(pct, pp);
                 try {
                     LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(-2, -2);
-                    xp.topMargin = Math.round(22 * d);
+                    xp.topMargin = Math.round(64 * d);
                     col.addView(ExpandedExtras.buttons(c), xp);
                 } catch (Throwable t) { Hook.log("expanded extras: " + t); }
                 pg.addView(col, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
@@ -2914,7 +2947,7 @@ final class Overlay {
             @Override public void run() {
                 if (dragging || inPage) return;
                 longFired = true;
-                try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) { }
+                try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { }
                 animate().cancel();
                 animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(160L).start();
                 showExpandedControl();
