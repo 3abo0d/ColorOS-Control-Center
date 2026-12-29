@@ -771,10 +771,12 @@ final class Overlay {
             float px = lastTx, py = lastTy;
             if (v instanceof HoldMenu) { px = ((HoldMenu) v).originX(); py = ((HoldMenu) v).originY(); }
             pageOx = px; pageOy = py;
+            float[] from = tileRectAt(px, py);
             if (bgT < 0.02f) { bgPx = px; bgPy = py; }
             zoomBg(true);
             if (v instanceof SheetView) { ((SheetView) v).setOrigin(px, py); ((SheetView) v).animateIn(); return; }
-            if (v instanceof HoldMenu) { ((HoldMenu) v).animateIn(); return; }
+            if (v instanceof HoldMenu) { if (animLevel() > 0) ((HoldMenu) v).from = from; ((HoldMenu) v).animateIn(); return; }
+            if (animLevel() > 0 && Motion.fly && from != null && Motion.morphPage(v, from)) return;
             if (animLevel() > 0 && Motion.fly) { Motion.flyIn(v, px >= 0f ? px : getWidth() / 2f, py >= 0f ? py : getHeight() / 2f); return; }
             if (animLevel() > 0) {
                 v.setAlpha(0f); v.setScaleX(0.92f); v.setScaleY(0.92f);
@@ -783,6 +785,32 @@ final class Overlay {
                 fade.start();
                 v.animate().scaleX(1f).scaleY(1f).setDuration(animLevel() == 2 ? 600L : 320L)
                         .setInterpolator(new Spring(0.55f, 12f)).start();
+            }
+        }
+
+        /** Window rect {x, y, w, h} of the largest tile under (px, py), or null when the touch was not on a tile. */
+        float[] tileRectAt(float px, float py) {
+            if (pager == null || px < 0f || py < 0f) return null;
+            int[] o = new int[2];
+            getLocationInWindow(o);
+            float[] best = new float[]{0f, 0f, 0f, 0f};
+            findTile(pager, o[0] + px, o[1] + py, best);
+            return best[2] > 0f ? best : null;
+        }
+
+        private void findTile(View v, float x, float y, float[] best) {
+            if (v.getVisibility() != View.VISIBLE) return;
+            int w = v.getWidth(), h = v.getHeight();
+            Drawable bg = v.getBackground();
+            boolean tile = bg instanceof GlassBg || bg instanceof android.graphics.drawable.LayerDrawable || v instanceof TileBtn || v instanceof Slider;
+            if (tile && w > 0 && h > 0 && w < getWidth() * 0.95f && h < getHeight() * 0.45f && (float) w * h > best[2] * best[3]) {
+                int[] l = new int[2];
+                v.getLocationInWindow(l);
+                if (x >= l[0] && x <= l[0] + w && y >= l[1] && y <= l[1] + h) { best[0] = l[0]; best[1] = l[1]; best[2] = w; best[3] = h; }
+            }
+            if (v instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) findTile(g.getChildAt(i), x, y, best);
             }
         }
 
