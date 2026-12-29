@@ -770,10 +770,12 @@ final class Overlay {
             float px = lastTx, py = lastTy;
             if (v instanceof HoldMenu) { px = ((HoldMenu) v).originX(); py = ((HoldMenu) v).originY(); }
             pageOx = px; pageOy = py;
+            float[] from = tileRectAt(px, py);
             if (bgT < 0.02f) { bgPx = px; bgPy = py; }
             zoomBg(true);
             if (v instanceof SheetView) { ((SheetView) v).setOrigin(px, py); ((SheetView) v).animateIn(); return; }
-            if (v instanceof HoldMenu) { ((HoldMenu) v).animateIn(); return; }
+            if (v instanceof HoldMenu) { if (animLevel() > 0) ((HoldMenu) v).from = from; ((HoldMenu) v).animateIn(); return; }
+            if (animLevel() > 0 && Motion.fly && from != null && Motion.morphPage(v, from)) return;
             if (animLevel() > 0 && Motion.fly) { Motion.flyIn(v, px >= 0f ? px : getWidth() / 2f, py >= 0f ? py : getHeight() / 2f); return; }
             if (animLevel() > 0) {
                 v.setAlpha(0f); v.setScaleX(0.92f); v.setScaleY(0.92f);
@@ -782,6 +784,32 @@ final class Overlay {
                 fade.start();
                 v.animate().scaleX(1f).scaleY(1f).setDuration(animLevel() == 2 ? 600L : 320L)
                         .setInterpolator(new Spring(0.55f, 12f)).start();
+            }
+        }
+
+        /** Window rect {x, y, w, h} of the largest tile under (px, py), or null when the touch was not on a tile. */
+        float[] tileRectAt(float px, float py) {
+            if (pager == null || px < 0f || py < 0f) return null;
+            int[] o = new int[2];
+            getLocationInWindow(o);
+            float[] best = new float[]{0f, 0f, 0f, 0f};
+            findTile(pager, o[0] + px, o[1] + py, best);
+            return best[2] > 0f ? best : null;
+        }
+
+        private void findTile(View v, float x, float y, float[] best) {
+            if (v.getVisibility() != View.VISIBLE) return;
+            int w = v.getWidth(), h = v.getHeight();
+            Drawable bg = v.getBackground();
+            boolean tile = bg instanceof GlassBg || bg instanceof android.graphics.drawable.LayerDrawable || v instanceof TileBtn || v instanceof Slider;
+            if (tile && w > 0 && h > 0 && w < getWidth() * 0.95f && h < getHeight() * 0.45f && (float) w * h > best[2] * best[3]) {
+                int[] l = new int[2];
+                v.getLocationInWindow(l);
+                if (x >= l[0] && x <= l[0] + w && y >= l[1] && y <= l[1] + h) { best[0] = l[0]; best[1] = l[1]; best[2] = w; best[3] = h; }
+            }
+            if (v instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) findTile(g.getChildAt(i), x, y, best);
             }
         }
 
@@ -3680,7 +3708,7 @@ final class Overlay {
     static final class GlassBg extends Drawable {
         int fill;
         int radius;
-        final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG), sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF rf = new RectF();
         int glowColor = 0xFFFFFFFF;
         float glowStrength = 0.3f, touch;
@@ -3709,11 +3737,10 @@ final class Overlay {
         void setRadius(int r) { if (r != radius) { radius = r; invalidateSelf(); } }
 
         @Override protected void onBoundsChange(Rect b) {
-            rim.setStrokeWidth(Math.max(1f, b.width() * 0.008f + 0.8f));
-            sheen.setShader(new LinearGradient(0, b.top, 0, b.top + Math.max(1f, b.height() * 0.55f), 0x2CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            rim.setStrokeWidth(Math.max(1.5f, android.content.res.Resources.getSystem().getDisplayMetrics().density * 0.8f));
             rim.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                    Glow.level > 0 ? new int[]{0x70FFFFFF, 0x10FFFFFF, 0x48FFFFFF} : new int[]{0x48FFFFFF, 0x08FFFFFF, 0x2AFFFFFF},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{0x80FFFFFF, 0x14FFFFFF, 0x14FFFFFF, 0x66FFFFFF},
+                    new float[]{0f, 0.3f, 0.7f, 1f}, Shader.TileMode.CLAMP));
         }
 
         @Override public void draw(Canvas c) {
@@ -3724,16 +3751,15 @@ final class Overlay {
                 f.setColor(fill);
                 rf.set(b);
                 Glow.shape(c, rf, rad, f);
-                if (Glow.level > 0 && !Glow.cheap && (fill >>> 24) >= 0x14) Glow.shape(c, rf, rad, sheen);
                 float h = rim.getStrokeWidth() / 2f;
                 rf.set(b.left + h, b.top + h, b.right - h, b.bottom - h);
                 Glow.shape(c, rf, rad, rim);
                 rf.set(b);
-                Glow.draw(c, rf, rad, glowColor, glowStrength + touch * 0.6f);
+                if (touch > 0.01f) Glow.draw(c, rf, rad, glowColor, touch * 0.6f);
             } catch (Throwable t) { /* skip */ }
         }
 
-        @Override public void setAlpha(int a) { f.setAlpha(a); rim.setAlpha(a); sheen.setAlpha(a); }
+        @Override public void setAlpha(int a) { f.setAlpha(a); rim.setAlpha(a); }
         @Override public void setColorFilter(ColorFilter cf) { }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }

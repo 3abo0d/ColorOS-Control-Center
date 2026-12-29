@@ -759,14 +759,17 @@ final class HoldMenu extends FrameLayout {
         host.connCards.removeAll(cards);
     }
 
+    /** Window rect of the pressed tile; when set the card grows out of exactly that shape. */
+    float[] from;
+    private Motion.Morph morph;
+
     float originX() { return ox; }
     float originY() { return oy; }
 
     void animateIn() {
         if (Tilt.haptic) { try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) { } }
         card.setCameraDistance(10000f * d);
-        card.setPivotX(ox - cardLeft);
-        card.setPivotY(oy - cardTop);
+        if (from == null || !Motion.fly) { card.setPivotX(ox - cardLeft); card.setPivotY(oy - cardTop); }
         final float side = (ox - (cardLeft + card.getLayoutParams().width / 2f)) > 0 ? -1f : 1f;
         final float tk = Tilt.k();
         // v4.1.0: the card flies out of the pressed tile (pivot = the tile) instead of just popping
@@ -779,10 +782,10 @@ final class HoldMenu extends FrameLayout {
         final int nRows = conn ? 0 : col.getChildCount();
         final float rise = dp(12);
         for (int i = 0; i < nRows; i++) { View ch = col.getChildAt(i); ch.setAlpha(0f); ch.setTranslationY(rise); }
-        spring.start(0f, 0f, 1f, Motion.stiff() * springScale, Motion.ratio(), new SpringDriver.Update() {
+        final Runnable go = () -> spring.start(0f, 0f, 1f, Motion.stiff() * springScale, Motion.ratio(), new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = s0 + (1f - s0) * v;
-                card.setScaleX(s); card.setScaleY(s);
+                if (morph != null) morph.apply(v); else { card.setScaleX(s); card.setScaleY(s); }
                 card.setAlpha(Math.max(0f, Math.min(1f, v * 3f)));
                 card.setRotationX((1f - v) * -9f * tk);
                 card.setRotationY((1f - v) * 7f * side * tk);
@@ -797,6 +800,8 @@ final class HoldMenu extends FrameLayout {
             for (int i = 0; i < col.getChildCount(); i++) { View ch = col.getChildAt(i); ch.setAlpha(1f); ch.setTranslationY(0f); }
             Glint.play(card);
         } });
+        if (from != null && Motion.fly) Motion.whenLaidOut(card, () -> { morph = Motion.Morph.of(card, from); morph.apply(0f); go.run(); });
+        else go.run();
         fadeScrim(0, 255, 150L);
     }
 
@@ -806,7 +811,7 @@ final class HoldMenu extends FrameLayout {
         spring.start(1f, 0f, 0f, Motion.CLOSE_K, Motion.CLOSE_R, new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = s0 + (1f - s0) * Math.max(0f, v);
-                card.setScaleX(s); card.setScaleY(s);
+                if (morph != null) morph.apply(Math.max(0f, v)); else { card.setScaleX(s); card.setScaleY(s); }
                 card.setAlpha(Math.max(0f, Math.min(1f, v * 1.8f)));
                 card.setRotationX((1f - v) * -12f * Tilt.k());
             }
