@@ -727,8 +727,15 @@ final class Overlay {
         void closePage() {
             final View p = page;
             if (p == null) return;
-            blurBehind(null, false);
+            final Grow mg = p == mediaPage ? mediaGrow : null;
+            if (mg == null && !(p instanceof HoldMenu)) blurBehind(null, false);
             dropPage();
+            if (mg != null) {
+                mediaGrow = null; mediaPage = null;
+                p.setClickable(false);
+                mg.close(new Runnable() { @Override public void run() { removeView(p); } });
+                return;
+            }
             if (p instanceof SheetView) {
                 ((SheetView) p).animateOut(new Runnable() { @Override public void run() { removeView(p); } });
                 return;
@@ -754,6 +761,9 @@ final class Overlay {
             } catch (Throwable ignore) { }
         }
 
+        Grow mediaGrow;
+        View mediaPage;
+
         void showPage(final View v) {
             if ((v instanceof HoldMenu || v instanceof SheetView || "media".equals(v.getTag())) && page == null && snap == null && Motion.snap) {
                 if (capturing) return;
@@ -767,13 +777,25 @@ final class Overlay {
             replacing = false;
             page = v;
             addView(v, new FrameLayout.LayoutParams(-1, -1));
-            blurBehind(v, true);
             float px = lastTx, py = lastTy;
             if (v instanceof HoldMenu) { px = ((HoldMenu) v).originX(); py = ((HoldMenu) v).originY(); }
             pageOx = px; pageOy = py;
             float[] from = tileRectAt(px, py);
             if (bgT < 0.02f) { bgPx = px; bgPy = py; }
             zoomBg(true);
+            if (v instanceof HoldMenu && ((HoldMenu) v).anchor != null && animLevel() > 0 && Motion.fly) {
+                ((HoldMenu) v).from = new float[4];
+                ((HoldMenu) v).animateIn();
+                return;
+            }
+            if ("media".equals(v.getTag()) && animLevel() > 0 && media != null && media.getWidth() > 0 && ((ViewGroup) v).getChildAt(0) instanceof CardShell) {
+                CardShell shell = (CardShell) ((ViewGroup) v).getChildAt(0);
+                mediaPage = v;
+                mediaGrow = new Grow(this, v, shell, shell.content, media, null, 34 * getResources().getDisplayMetrics().density, 0xD01C1C1E, 24f, false);
+                mediaGrow.open();
+                return;
+            }
+            blurBehind(v, true);
             if (v instanceof SheetView) { ((SheetView) v).setOrigin(px, py); ((SheetView) v).animateIn(); return; }
             if (v instanceof HoldMenu) { if (animLevel() > 0) ((HoldMenu) v).from = from; ((HoldMenu) v).animateIn(); return; }
             if (animLevel() > 0 && Motion.fly && from != null && Motion.morphPage(v, from)) return;
@@ -2638,17 +2660,18 @@ final class Overlay {
                         int m = ev.getActionMasked();
                         if (m == MotionEvent.ACTION_DOWN) {
                             v.animate().cancel();
-                            v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(130L)
+                            float to = v.getWidth() > v.getHeight() * 3 / 2 ? 1.05f : 0.93f;   // pills swell, round buttons dip
+                            v.animate().scaleX(to).scaleY(to).setDuration(130L)
                                     .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
                             bg.touchTo(1f);
-                        } else if (m == MotionEvent.ACTION_MOVE) { HoldMenu.tilt(v, ev, 9f);
+                        } else if (m == MotionEvent.ACTION_MOVE) { if (v.getWidth() <= v.getHeight() * 3 / 2) HoldMenu.tilt(v, ev, 9f);
                         } else if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) {
                             v.animate().scaleX(1f).scaleY(1f).setDuration(lvl == 2 ? 640L : 380L)
                                     .setInterpolator(new Spring(lvl == 2 ? 0.40f : 0.62f, 13.5f)).start();
                             bg.touchTo(0f);
                             HoldMenu.springBack(v);
                         }
-                        if (m == MotionEvent.ACTION_DOWN) HoldMenu.tilt(v, ev, 9f);
+                        if (m == MotionEvent.ACTION_DOWN && v.getWidth() <= v.getHeight() * 3 / 2) HoldMenu.tilt(v, ev, 9f);
                     } catch (Throwable ignore) { }
                     return false;
                 }
@@ -2658,6 +2681,7 @@ final class Overlay {
                     if (editMode) return;
                     if (held) { held = false; return; }
                     if (onTap != null) { onTap.run(); return; }
+                    if (v.getWidth() > v.getHeight() * 3 / 2 && HoldMenu.kind(tile) != 0) { removeCallbacks(holdRun); fireLong(); return; }
                     tileCall(cl, tile, "click");
                 }
             });
@@ -3113,6 +3137,12 @@ final class Overlay {
             setFocusable(true);
             setContentDescription("Open expanded music player");
             setOnClickListener(v -> showExpandedPlayer());
+            setOnTouchListener((v, e) -> {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(120L).start();
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(220L).start();
+                return false;
+            });
             int pad = dp(c, 12), as = dp(c, 44);
             art = new ImageView(c);
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -3142,14 +3172,19 @@ final class Overlay {
             PlayBar bar = new PlayBar(c, this);
             addView(bar, pos(pad, by - dp(c, 17), w - 2 * pad, dp(c, 16)));
             if (w > h * 3 / 2) { // wide card: large art left, text and buttons right
-                int side = h - 2 * pad, x = pad + side + dp(c, 12), rw = w - x - pad;
+                int side = dp(c, 51), x = pad + side + dp(c, 12), rw = w - x - pad - dp(c, 26);
+                FrameLayout hold = new FrameLayout(c);
+                hold.setBackground(new GlassBg(0x26FFFFFF, rad));
+                hold.addView(new Icons.V(c, "music", 0xE6FFFFFF), new FrameLayout.LayoutParams(side / 2, side / 2, Gravity.CENTER));
+                addView(hold, 0, pos(pad, pad, side, side));
                 art.setLayoutParams(pos(pad, pad, side, side));
-                title.setLayoutParams(pos(x, pad + dp(c, 6), rw, dp(c, 20)));
-                sub.setLayoutParams(pos(x, pad + dp(c, 28), rw, dp(c, 16)));
-                bar.setLayoutParams(pos(x, by - dp(c, 22), rw, dp(c, 18)));
-                prev.setLayoutParams(pos(x + rw / 6 - gb / 2, by, gb, gb));
-                play.setLayoutParams(pos(x + rw / 2 - gb / 2, by, gb, gb));
-                next.setLayoutParams(pos(x + rw * 5 / 6 - gb / 2, by, gb, gb));
+                title.setLayoutParams(pos(x, pad + dp(c, 10), rw, dp(c, 20)));
+                sub.setLayoutParams(pos(x, pad + dp(c, 29), rw, dp(c, 16)));
+                Icons.V out = new Icons.V(c, "airplay", Color.WHITE);
+                addView(out, pos(w - pad - dp(c, 20), pad, dp(c, 20), dp(c, 20)));
+                bar.setVisibility(View.GONE);
+                prev.setLayoutParams(pos(w / 4 - gb / 2, by, gb, gb));
+                next.setLayoutParams(pos(w * 3 / 4 - gb / 2, by, gb, gb));
             }
             prev.setOnClickListener(v -> transport("previous"));
             next.setOnClickListener(v -> transport("next"));
@@ -3553,13 +3588,13 @@ final class Overlay {
                 final float d = c.getResources().getDisplayMetrics().density;
                 int hostW = host.getWidth() > 0 ? host.getWidth() : Math.round(360 * d);
                 final FrameLayout pg = new FrameLayout(c);
-                pg.setBackgroundColor(full ? 0 : 0x59000000);
+                pg.setBackgroundColor(full ? 0 : 0x99000000);
                 if (!full) pg.setTag("media");
                 pg.setClickable(true);
                 if (!full) pg.setOnClickListener(v -> host.closePage());
 
-                int cardW = full ? hostW : Math.round(hostW * 0.89f);
-                int pad = Math.round((full ? 34 : 20) * d);
+                int cardW = full ? hostW : Math.round(hostW * 0.66f);
+                int pad = Math.round((full ? 34 : 17) * d);
                 final int sr = full ? 0 : Math.round(34 * d);
                 final CardShell shell = new CardShell(c);
                 shell.setBackground(new GlassBg(0xB81C1C1E, sr));
@@ -3589,8 +3624,8 @@ final class Overlay {
                 shell.content = card;
                 View rim = new View(c);
                 rim.setBackground(new GlassBg(0x00000000, sr));
-                if (!full) shell.addView(rim, new FrameLayout.LayoutParams(-1, -1));
                 pg.addView(shell, full ? new FrameLayout.LayoutParams(-1, -1) : new FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER));
+                if (!full) shell.setTranslationY(-Math.round(16 * d));
 
                 LinearLayout head = new LinearLayout(c);
                 head.setGravity(Gravity.CENTER_VERTICAL);
@@ -3601,8 +3636,9 @@ final class Overlay {
                 outp.setOnClickListener(v -> openPicker(outp, pg));
                 head.addView(outp, new LinearLayout.LayoutParams(Math.round(40 * d), Math.round(40 * d)));
                 card.addView(head, new LinearLayout.LayoutParams(-1, Math.round(44 * d)));
+                if (!full) head.setVisibility(View.GONE);
 
-                int artSize = full ? Math.min(cardW - 2 * pad, Math.round(360 * d)) : Math.round((cardW - 2 * pad) * 0.52f);
+                int artSize = full ? Math.min(cardW - 2 * pad, Math.round(360 * d)) : cardW - 2 * pad;
                 expandedArt = new ImageView(c);
                 expandedArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 expandedArt.setBackgroundColor(Color.TRANSPARENT);
@@ -3612,13 +3648,14 @@ final class Overlay {
                     @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), rad); }
                 });
                 LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(artSize, artSize);
-                ap.gravity = Gravity.CENTER_HORIZONTAL; ap.topMargin = Math.round(12 * d);
+                ap.gravity = Gravity.CENTER_HORIZONTAL; ap.topMargin = full ? Math.round(12 * d) : 0;
                 FrameLayout artHolder = new FrameLayout(c);
                 artHolder.setBackground(new GlassBg(0x14FFFFFF, rad));
                 int note = Math.round(artSize * 0.4f);
                 artHolder.addView(new Icons.V(c, "music", 0x80FFFFFF), new FrameLayout.LayoutParams(note, note, Gravity.CENTER));
                 artHolder.addView(expandedArt, new FrameLayout.LayoutParams(-1, -1));
                 card.addView(artHolder, ap);
+                if (!full) artHolder.setOnClickListener(v -> { host.closePage(); openPlayerApp(); });
 
                 expandedTitle = new TextView(c);
                 expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(19); expandedTitle.setTypeface(Fonts.semi(c));
@@ -3706,8 +3743,12 @@ final class Overlay {
                 open.setOnClickListener(v -> { host.closePage(); openPlayerApp(); });
                 LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, Math.round(34 * d));
                 op.topMargin = Math.round(2 * d);
-                card.addView(open, op);
+                if (full) card.addView(open, op);
 
+                if (!full) {
+                    expandedTitle.setGravity(Gravity.START); expandedTitle.setTextSize(16);
+                    expandedSub.setGravity(Gravity.START); expandedSub.setTextSize(13);
+                }
                 expandedPage = pg;
                 update();
                 return pg;
