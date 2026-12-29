@@ -72,13 +72,13 @@ final class Overlay {
     static final int REF_TILE_UNIT_DP = 72;
     static final int REF_TILE_GAP_DP = 14;
 
-    /** The reference layout is drawn on a 360 dp wide screen; give our views a density that makes that true here. */
+    /** Same size on every screen: our views see it as 415 dp wide. */
     static Context scaled(Context base) {
         try {
             android.util.DisplayMetrics dm = base.getResources().getDisplayMetrics();
             android.view.ContextThemeWrapper w = new android.view.ContextThemeWrapper(base, base.getTheme());
             android.content.res.Configuration o = new android.content.res.Configuration();
-            o.densityDpi = Math.round(Math.min(dm.widthPixels, dm.heightPixels) * 160f / 360f);
+            o.densityDpi = Math.round(Math.min(dm.widthPixels, dm.heightPixels) * 160f / 415f);
             w.applyOverrideConfiguration(o);
             return w;
         } catch (Throwable t) { Hook.log("scale: " + t); return base; }
@@ -2564,7 +2564,7 @@ final class Overlay {
                     tv.setTextSize(14); tv.setTextColor(Color.WHITE); tv.setTypeface(Fonts.semi(c));
                     tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
                     tv.setSingleLine(false); tv.setMaxLines(2);
-                    grid.addView(tv, lp(lx, y, Math.max(dp(c, 20), wTile - (lx - x) - dp(c, 12)), dia));
+                    grid.addView(tv, lp(lx, y, Math.max(dp(c, 20), wTile - (lx - x) - dp(c, 5)), dia));
                 } else if (tall) {
                     int tpad = Math.round(dia * 0.23f);
                     tv.setTextSize(16); tv.setTextColor(Color.WHITE); tv.setTypeface(Fonts.semi(c));
@@ -2821,8 +2821,9 @@ final class Overlay {
                     }
                 } else labelView.setText(title);
                 if (wideMode && title.length() >= 11 && !rot && !"moon".equals(nm)) {
+                    labelView.setText(title);   // long names get the room of both lines, no state line
                     android.text.SpannableString fit = new android.text.SpannableString(labelView.getText());
-                    fit.setSpan(new android.text.style.RelativeSizeSpan(0.86f), 0, title.length(), 0);
+                    fit.setSpan(new android.text.style.RelativeSizeSpan(0.78f), 0, title.length(), 0);
                     labelView.setText(fit);
                 }
             }
@@ -2889,11 +2890,14 @@ final class Overlay {
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
-                col.addView(new Icons.V(c, isVol ? "volume-2" : "sun", Color.WHITE), new LinearLayout.LayoutParams(Math.round(30 * d), Math.round(30 * d)));
+                TextView title = new TextView(c);
+                title.setText(isVol ? "Volume" : "Brightness");
+                title.setTextColor(Color.WHITE); title.setTextSize(24); title.setTypeface(Fonts.semi(c));
+                col.addView(title, new LinearLayout.LayoutParams(-2, -2));
                 final Slider big = new Slider(c, isVol);
                 big.inPage = true;
-                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Math.round(112 * d), Math.round(316 * d));
-                bp.topMargin = Math.round(34 * d);
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Math.round(176 * d), Math.round(372 * d));
+                bp.topMargin = Math.round(20 * d);
                 col.addView(big, bp);
                 final TextView pct = new TextView(c);
                 pct.setTextColor(0xCCFFFFFF); pct.setTextSize(18); pct.setTypeface(Fonts.medium(c));
@@ -2901,11 +2905,10 @@ final class Overlay {
                 big.onValue = new Runnable() { @Override public void run() { pct.setText(Math.round(big.value * 100) + "%"); } };
                 LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
                 pp.topMargin = Math.round(16 * d);
-                pct.setVisibility(View.GONE);
                 col.addView(pct, pp);
                 try {
                     LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(-2, -2);
-                    xp.topMargin = Math.round(64 * d);
+                    xp.topMargin = Math.round(22 * d);
                     col.addView(ExpandedExtras.buttons(c), xp);
                 } catch (Throwable t) { Hook.log("expanded extras: " + t); }
                 pg.addView(col, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
@@ -3626,8 +3629,8 @@ final class Overlay {
                 pg.setClickable(true);
                 if (!full) pg.setOnClickListener(v -> host.closePage());
 
-                int cardW = full ? hostW : Math.round(hostW * 0.66f);
-                int pad = Math.round((full ? 34 : 17) * d);
+                int cardW = full ? hostW : Math.round(hostW * 0.72f);
+                int pad = Math.round((full ? 34 : 20) * d);
                 final int sr = full ? 0 : Math.round(34 * d);
                 final CardShell shell = new CardShell(c);
                 shell.setBackground(new GlassBg(0xB81C1C1E, sr));
@@ -3671,7 +3674,7 @@ final class Overlay {
                 card.addView(head, new LinearLayout.LayoutParams(-1, Math.round(44 * d)));
                 if (!full) head.setVisibility(View.GONE);
 
-                int artSize = full ? Math.min(cardW - 2 * pad, Math.round(360 * d)) : cardW - 2 * pad;
+                int artSize = full ? Math.min(cardW - 2 * pad, Math.round(360 * d)) : Math.round((cardW - 2 * pad) * 0.84f);
                 expandedArt = new ImageView(c);
                 expandedArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 expandedArt.setBackgroundColor(Color.TRANSPARENT);
@@ -3694,12 +3697,13 @@ final class Overlay {
                 expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(19); expandedTitle.setTypeface(Fonts.semi(c));
                 expandedTitle.setGravity(Gravity.CENTER); expandedTitle.setSingleLine(true); expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, Math.round(32 * d));
-                tp.topMargin = Math.round(16 * d);
+                tp.topMargin = Math.round((full ? 16 : 10) * d);
                 card.addView(expandedTitle, tp);
                 expandedSub = new TextView(c);
                 expandedSub.setTextColor(0xB3FFFFFF); expandedSub.setTextSize(16); expandedSub.setTypeface(Fonts.regular(c));
                 expandedSub.setGravity(Gravity.CENTER); expandedSub.setSingleLine(true); expandedSub.setEllipsize(TextUtils.TruncateAt.END);
                 card.addView(expandedSub, new LinearLayout.LayoutParams(-1, Math.round(26 * d)));
+                if (!full) expandedSub.setVisibility(View.GONE);
 
                 LinearLayout seekRow = new LinearLayout(c);
                 seekRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -3715,7 +3719,8 @@ final class Overlay {
                 seekRow.addView(expandedSeek, new LinearLayout.LayoutParams(0, Math.round(36 * d), 1f));
                 seekRow.addView(expandedTimeEnd, new LinearLayout.LayoutParams(Math.round(46 * d), -2));
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Math.round(40 * d));
-                sp.topMargin = Math.round(10 * d);
+                sp.topMargin = Math.round((full ? 10 : 0) * d);
+                if (!full) sp.height = Math.round(32 * d);
                 card.addView(seekRow, sp);
                 expandedSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                     @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) { if (fromUser) userSeeking = true; }
@@ -3736,7 +3741,7 @@ final class Overlay {
                 Glyph pv = new Glyph(c, Glyph.PREV, Color.WHITE);
                 expandedPlay = new Glyph(c, Glyph.PLAY, Color.WHITE);
                 Glyph nx = new Glyph(c, Glyph.NEXT, Color.WHITE);
-                int ch = Math.round(60 * d);
+                int ch = Math.round((full ? 60 : 46) * d);
                 controls.addView(pv, new LinearLayout.LayoutParams(0, ch, 1f));
                 controls.addView(expandedPlay, new LinearLayout.LayoutParams(0, ch, 1f));
                 controls.addView(nx, new LinearLayout.LayoutParams(0, ch, 1f));
@@ -3766,7 +3771,8 @@ final class Overlay {
                 volRow.addView(vol, new LinearLayout.LayoutParams(0, Math.round(40 * d), 1f));
                 volRow.addView(new Icons.V(c, "volume-2", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(30 * d), Math.round(30 * d)));
                 LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, Math.round(44 * d));
-                vp.topMargin = Math.round(6 * d);
+                vp.topMargin = Math.round((full ? 6 : 2) * d);
+                if (!full) vp.height = Math.round(34 * d);
                 card.addView(volRow, vp);
                 card.addView(speakerPill(c, d, "", false, pg), pillLp(d, 6, 40));
 

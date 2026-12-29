@@ -24,7 +24,9 @@ final class Grow {
     private final float radius, blurPx;
     private final int fill;                // final card fill, 0 = no card (floating pills)
     private final boolean tileComesBack;   // small dropdowns show the tile again underneath
-    private final SpringDriver spring = new SpringDriver();
+    private final SpringDriver spring = new SpringDriver();   // size, fade, blur
+    private final SpringDriver lead = new SpringDriver();     // position, slightly ahead of the size
+    private float pos;
     private final GradientDrawable ghost;
     private int l, t, r, b;
     private float fl, ft, fw, fh, now, curRad;
@@ -49,7 +51,10 @@ final class Grow {
             @Override public void run() {
                 measure();
                 apply(0f);
-                spring.start(0f, 0f, 1f, 600f * HoldMenu.springScale, 0.80f, new SpringDriver.Update() {
+                lead.start(0f, 0f, 1f, 210f * HoldMenu.springScale, 0.82f, new SpringDriver.Update() {
+                    @Override public void on(float v) { pos = v; }
+                }, null);
+                spring.start(0f, 0f, 1f, 140f * HoldMenu.springScale, 0.76f, new SpringDriver.Update() {
                     @Override public void on(float v) { apply(v); }
                 }, new Runnable() { @Override public void run() { settle(); } });
             }
@@ -58,7 +63,10 @@ final class Grow {
 
     void close(final Runnable end) {
         if (!ready) { restore(); end.run(); return; }
-        spring.start(now, 0f, 0f, 900f, 0.95f, new SpringDriver.Update() {
+        lead.start(pos, 0f, 0f, 240f, 0.95f, new SpringDriver.Update() {
+            @Override public void on(float v) { pos = Math.max(0f, v); }
+        }, null);
+        spring.start(now, 0f, 0f, 300f, 0.95f, new SpringDriver.Update() {
             @Override public void on(float v) { apply(Math.max(0f, v)); }
         }, new Runnable() { @Override public void run() { restore(); end.run(); } });
     }
@@ -85,10 +93,12 @@ final class Grow {
 
     private void apply(float v) {
         now = v;
-        float x = mix(fl, l, v), y = mix(ft, t, v), w = Math.max(1f, mix(fw, r - l, v)), h = Math.max(1f, mix(fh, b - t, v));
+        float w = Math.max(1f, mix(fw, r - l, v)), h = Math.max(1f, mix(fh, b - t, v));
+        // travel by the centre, so the shape flows toward its place while it is still swelling
+        float x = mix(fl + fw / 2f, (l + r) / 2f, pos) - w / 2f, y = mix(ft + fh / 2f, (t + b) / 2f, pos) - h / 2f;
         card.setLeftTopRightBottom(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h));
-        curRad = mix(Math.min(fw, fh) / 2f, radius, clamp(v));
-        float light = clamp(v / 0.65f);
+        curRad = mix(Math.min(w, h) / 2f, radius, clamp(v) * clamp(v));   // stays blob-round while it forms
+        float light = clamp(v / 0.85f);
         if (ghost != null) {
             ghost.setColor(mixColor(0x80FFFFFF, 0x00FFFFFF, light));
             ghost.setCornerRadius(curRad);
@@ -105,7 +115,7 @@ final class Grow {
         float s = w / Math.max(1f, r - l);
         content.setPivotX(0f); content.setPivotY(0f);
         content.setScaleX(s); content.setScaleY(s);
-        content.setAlpha(clamp((v - 0.2f) / 0.6f));
+        content.setAlpha(clamp((v - 0.3f) / 0.65f));
         card.setAlpha(clamp(v * 8f));
         float k = clamp(v);
         if (page.getBackground() != null) page.getBackground().setAlpha(Math.round(255f * k));
@@ -115,7 +125,7 @@ final class Grow {
 
     /** Blur in 4 px steps: a new RenderEffect only when it visibly changes. */
     private void blur(float k) {
-        int px = Math.round(blurPx * k / 8f) * 8;
+        int px = Math.round(blurPx * k / 6f) * 6;
         if (px == lastBlur || Build.VERSION.SDK_INT < 31 || host.page != page && host.page != null) return;
         lastBlur = px;
         RenderEffect fx = px <= 0 ? null : RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP);
@@ -126,12 +136,15 @@ final class Grow {
     }
 
     private void settle() {
+        lead.cancel();
+        pos = 1f;
         apply(1f);
         if (card instanceof ViewGroup) card.setLeftTopRightBottom(l, t, r, b);
     }
 
     void restore() {
         spring.cancel();
+        lead.cancel();
         for (View a : anchors) if (a != null) a.setAlpha(1f);
         if (host.page == null) host.blurBehind(null, false);
     }
