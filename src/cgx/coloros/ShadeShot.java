@@ -38,9 +38,9 @@ final class ShadeShot {
 
     static Bitmap last() { return last; }
 
-    static void request(final Context ctx, final int blurPct, final Done cb) {
+    static boolean request(final Context ctx, final int blurPct, final Done cb) {
         long now = SystemClock.uptimeMillis();
-        if (busy || now - lastAt < 300L) return;
+        if (busy || now - lastAt < 300L) return false;
         busy = true;
         lastAt = now;
         if (worker == null) {
@@ -63,6 +63,7 @@ final class ShadeShot {
                 MAIN.post(new Runnable() { @Override public void run() { cb.on(fo); } });
             }
         });
+        return true;
     }
 
     /** False for an all-black capture (secure layers or a failed copy). */

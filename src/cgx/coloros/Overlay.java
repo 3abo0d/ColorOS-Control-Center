@@ -242,11 +242,12 @@ final class Overlay {
                 else if (closing) { closeMotion(1f); closing = false; }
             }
             setAlpha(nativeWasOpaque ? nativeAlpha : 1f);
-            // v4.3.0: the backdrop bitmap lives inside this view, so cancel the shade's own movement to keep it fixed on screen
+            // the backdrop must stay glued to the screen: undo every pull transform (shift, scale, tilt) on it
             BackdropBlur bd = backdrop;
             if (bd != null) {
-                if (bd.hasShot()) { bd.setTranslationX(-getTranslationX()); bd.setTranslationY(-getTranslationY()); }
-                if (prevNativeAlpha < 0.05f && nativeAlpha >= 0.05f) bd.refresh();
+                android.graphics.Matrix inv = new android.graphics.Matrix();
+                if (getMatrix().invert(inv)) bd.setAnimationMatrix(inv);
+                if (prevNativeAlpha < 0.05f && nativeAlpha >= 0.05f) bd.open();
             }
             prevNativeAlpha = nativeAlpha;
             if (getVisibility() != View.VISIBLE) setVisibility(View.VISIBLE);
@@ -1760,8 +1761,6 @@ final class Overlay {
                 items.add(() -> Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Live background blur (costs some FPS)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Live blur returns after paging", new String[]{"Fast", "Normal", "1 sec"}, pf.getInt("blur_delay", 1), i -> { pf.edit().putInt("blur_delay", i).apply(); Glassify.loadDelay(pf); }));
 
                 items.add(() -> Ui.header(c, "Motion"));
                 items.add(() -> Ui.segmented(c, "Animation amount", new String[]{"Off", "Subtle", "Bouncy"}, pf.getInt("anim_level", 2), i -> pf.edit().putInt("anim_level", i).apply()));
@@ -2112,7 +2111,6 @@ final class Overlay {
             @Override public void run() {
                 if (!isAttachedToWindow() || !isShown()) return;
                 bringToFront();
-                if (backdrop != null) backdrop.refresh();
             }
         };
 
@@ -2147,6 +2145,7 @@ final class Overlay {
                     if (bright != null) bright.pull();
                     if (vol != null) vol.pull();
                     if (media != null) media.start();
+                    if (backdrop != null) backdrop.open();
                     playOpen();
                 } else {
                     closePage();
@@ -2202,6 +2201,43 @@ final class Overlay {
             return p;
         }
 
+        /** One-time switch to the reference layout. Everything stays editable afterwards. */
+        void applyRedesign(List<Object> all) {
+            StringBuilder pos = new StringBuilder("w:media:0:0|w:block:0:2|w:bright:2:2|w:volume:3:2");
+            StringBuilder size = new StringBuilder("w:media:4x2");
+            java.util.Set<Object> used = new java.util.HashSet<>();
+            java.util.Set<String> shown = visibleSpecs(all);
+            boolean filtered = layoutPrefs().contains(PREF_TILE_VISIBLE);
+            String[][] items = {
+                    {"0", "4", "2x1", "dnd", "zen", "disturb"}, {"2", "4", "2x1", "ringer", "mute", "ringmode"},
+                    {"0", "5", "2x2", "rotat", "orient"}, {"2", "5", "2x1", "batterysaver", "powersav", "battery"},
+                    {"2", "6", "1x1", "timer", "alarm", "clock"}, {"3", "6", "1x1", "cast", "mirror"},
+                    {"0", "7", "1x1", "flash", "torch"}, {"1", "7", "1x1", "qr", "scan"},
+                    {"2", "7", "1x1", "dark", "uinight"}};
+            for (String[] it : items) {
+                Object t = findTile(all, used, java.util.Arrays.copyOfRange(it, 3, it.length));
+                if (t == null) continue;
+                String spec = specOf(t).replace("|", "");
+                pos.append('|').append(spec).append(':').append(it[0]).append(':').append(it[1]);
+                if (!"1x1".equals(it[2])) size.append('|').append(spec).append(':').append(it[2]);
+                shown.add(specOf(t));
+            }
+            String apps = layoutPrefs().getString("app_tiles_v1", "");
+            try {
+                getContext().getPackageManager().getPackageInfo("com.oplus.camera", 0);
+                if (!apps.contains("com.oplus.camera")) apps = apps.isEmpty() ? "com.oplus.camera" : apps + "|com.oplus.camera";
+                pos.append("|app:com.oplus.camera:3:7");
+            } catch (Throwable ignore) { }
+            SharedPreferences.Editor ed = layoutPrefs().edit();
+            if (filtered) ed.putString(PREF_TILE_VISIBLE, String.join("|", shown));
+            ed.putString("tile_pos_v1", pos.toString()).putString("tile_size_v2", size.toString())
+                    .putString("app_tiles_v1", apps).remove("tile_page_v1").remove("conn_slots_v2")
+                    .remove("conn_order_v1").remove("block_gone").putInt("block_off", 0)
+                    .putInt("tile_unit_dp", 62).putInt("tile_gap_dp", 15)
+                    .putInt("tile_blur", 0).putInt("refraction", 0).putInt("bg_blur", 60)
+                    .putInt("mig_redesign", 1).commit();
+        }
+
         void build(int w) {
             try {
                 if (w <= 0) return;
@@ -2233,7 +2269,7 @@ final class Overlay {
                     layoutPrefs().edit().putInt("real_blur", 0).putInt("tile_blur", 0).putInt("blur_quality", 0).putInt("mig_snap", 1).apply();
                     HoldMenu.load(layoutPrefs());
                 }
-                Glow.realBlur = layoutPrefs().getInt("real_blur", 0) == 1;
+                Glow.realBlur = false;
                 Glow.refraction = layoutPrefs().getInt("refraction", 1);
                 Glassify.blur = layoutPrefs().getInt("tile_blur", 1) != 0;
                 HoldMenu.load(layoutPrefs());
@@ -2268,38 +2304,42 @@ final class Overlay {
                 grid.setOnTouchListener(bgTouch);
                 setClipChildren(false);
 
-                // header: date + settings button
+                // header: add/edit on the left (hold for settings), power menu on the right
                 int stripH = Math.round(28 * d);
                 final boolean strip = layoutPrefs().getInt("status_strip", 1) == 1;
-                int top = Math.round(26 * d) + (strip ? stripH : 0), headH = Math.round(48 * d);
-                TextView date = new TextView(c);
-                date.setText(new SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(new Date()));
-                date.setTextColor(Color.WHITE);
-                date.setTextSize(18);
-                date.setTypeface(Fonts.semi(getContext()));
-                date.setGravity(Gravity.CENTER_VERTICAL);
-                grid.addView(date, lp(M, top, layoutW / 2, headH));
-                int gb = Math.round(40 * d);
-                Glyph gear = new Glyph(c, Glyph.GEAR, Color.WHITE);
-                gear.setBackground(new GlassBg(0x16FFFFFF, -1));
-                gear.setPadding(gb / 4, gb / 4, gb / 4, gb / 4);
-                gear.setContentDescription("Control Center settings and tile editor");
-                gear.setOnClickListener(v -> showSettingsSheet());
-                grid.addView(gear, lp(layoutW - M - gb, top + (headH - gb) / 2, gb, gb));
-                Glyph edit = new Glyph(c, editing ? Glyph.CHECK : Glyph.EDIT, Color.WHITE);
-                edit.setBackground(new GlassBg(0x16FFFFFF, -1));
-                edit.setPadding(gb / 4, gb / 4, gb / 4, gb / 4);
-                edit.setContentDescription("Edit Control Center layout, tiles and colors");
+                int top = Math.round(74 * d), headH = Math.round(48 * d);
+                int gb = Math.round(30 * d), side = Math.max(dp(c, 8), M - dp(c, 9));
+                Glyph edit = new Glyph(c, editing ? Glyph.CHECK : Glyph.PLUS, Color.WHITE);
+                edit.setBackground(new GlassBg(0x1CFFFFFF, -1));
+                edit.setPadding(gb / 5, gb / 5, gb / 5, gb / 5);
+                edit.setContentDescription("Edit Control Center, hold for settings");
                 edit.setOnClickListener(v -> { editing = !editing; closePage(); build(getWidth()); });
                 edit.setOnLongClickListener(v -> { showSettingsSheet(); return true; });
-                grid.addView(edit, lp(layoutW - M - 2 * gb - dp(c, 8), top + (headH - gb) / 2, gb, gb));
+                grid.addView(edit, lp(side, Math.round(18 * d), gb, gb));
+                Glyph power = new Glyph(c, Glyph.POWER, Color.WHITE);
+                power.setBackground(new GlassBg(0x1CFFFFFF, -1));
+                power.setPadding(gb / 5, gb / 5, gb / 5, gb / 5);
+                power.setContentDescription("Power menu");
+                power.setOnClickListener(v -> {
+                    try {
+                        Object wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
+                        XposedHelpers.callMethod(wm, "showGlobalActions");
+                    } catch (Throwable t) { Hook.log("power menu: " + t); }
+                });
+                grid.addView(power, lp(layoutW - side - gb, Math.round(18 * d), gb, gb));
 
-                int y0 = top + headH + Math.round(8 * d);
+                int y0 = top + headH;
                 int step = cell + G;
-                int rowH = cell + Math.round(24 * d);
+                int rowH = cell + G;
                 int baseY = y0;
                 gM = M; gBaseY = baseY; gStep = step; gRowH = rowH; gCell = cell; gGap = G;
                 int blockFill = new int[]{0x12FFFFFF, 0x20FFFFFF, 0x3CFFFFFF}[Math.max(0, Math.min(2, layoutPrefs().getInt("block_glass", 1)))];
+
+                if (layoutPrefs().getInt("mig_redesign", 0) == 0) {
+                    applyRedesign(allTiles);
+                    build(w);
+                    return;
+                }
 
                 String[] cs = layoutPrefs().getString("conn_slots_v2", "").split("\\|", -1);
                 String[][] defaults = {{"airplane", "flight"}, {"quickshare", "quick_share", "share"}, {"wifi", "wlan"}, {"cell", "mobile", "sim", "data"}, {"bt", "bluetooth"}, {"hotspot", "tether"}, {"vpn", "nfc", "location"}};
@@ -2374,7 +2414,9 @@ final class Overlay {
                 pg2.addPage(sv);
                 pg2.addPage(musicPage);
                 pg2.addPage(connPage);
-                pg2.addPage(msv);
+                final boolean home = editing || !pool1.isEmpty();
+                if (home) pg2.addPage(msv);
+                else curPageIdx = Math.min(curPageIdx, 2);
                 pager = pg2;
                 applyBg();
                 pg2.locked = false;
@@ -2382,7 +2424,7 @@ final class Overlay {
                 addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
                 addView(pg2, new FrameLayout.LayoutParams(-1, -1));
 
-                final RailView rail = new RailView(c, pg2, new String[]{"heart", "music", "antenna", "house"});
+                final RailView rail = new RailView(c, pg2, home ? new String[]{"heart", "music", "antenna", "house"} : new String[]{"heart", "music", "antenna"});
                 pg2.onPage = new Runnable() {
                     @Override public void run() {
                         rail.sync();
@@ -2394,7 +2436,7 @@ final class Overlay {
                 addView(rail, rlp);
                 if (strip) {
                     FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(layoutW - 2 * M, stripH, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-                    sp.topMargin = Math.round(20 * d);
+                    sp.topMargin = Math.round(81 * d);
                     addView(new StatusStrip(c), sp);
                 }
                 if (layoutPrefs().getInt("fps_meter", 0) == 1) {
@@ -3873,10 +3915,9 @@ final class Overlay {
 
         @Override protected void onBoundsChange(Rect b) {
             rim.setStrokeWidth(Math.max(1f, b.width() * 0.008f + 0.8f));
-            sheen.setShader(new LinearGradient(0, b.top, 0, b.top + Math.max(1f, b.height() * 0.55f), 0x2CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-            rim.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                    Glow.level > 0 && rich ? new int[]{0xB8FFFFFF, 0x18FFFFFF, 0x80FFFFFF} : Glow.level > 0 ? new int[]{0x70FFFFFF, 0x10FFFFFF, 0x48FFFFFF} : new int[]{0x48FFFFFF, 0x08FFFFFF, 0x2AFFFFFF},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            rim.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                    Glow.level > 0 ? new int[]{0x78FFFFFF, 0x1CFFFFFF, 0x1CFFFFFF, 0x5CFFFFFF} : new int[]{0x40FFFFFF, 0x10FFFFFF, 0x10FFFFFF, 0x30FFFFFF},
+                    new float[]{0f, 0.28f, 0.72f, 1f}, Shader.TileMode.CLAMP));
         }
 
         @Override public void draw(Canvas c) {
@@ -3885,49 +3926,14 @@ final class Overlay {
                 float half = Math.min(b.width(), b.height()) / 2f;
                 float rad = radius < 0 ? half : Math.min(radius, half);
                 rf.set(b);
-                if (rich && (fill >>> 24) < 0x80) lens(c, rad);
                 f.setColor(fill);
                 Glow.shape(c, rf, rad, f);
-                if (Glow.level > 0 && !Glow.cheap && (fill >>> 24) >= 0x14) Glow.shape(c, rf, rad, sheen);
                 float h = rim.getStrokeWidth() / 2f;
                 rf.set(b.left + h, b.top + h, b.right - h, b.bottom - h);
                 Glow.shape(c, rf, rad, rim);
                 rf.set(b);
                 Glow.draw(c, rf, rad, glowColor, glowStrength + touch * 0.6f);
             } catch (Throwable t) { /* skip */ }
-        }
-
-        private static Paint lensPaint;
-        private final Path lensClip = new Path();
-        private final int[] at = new int[2];
-        private final RectF dst = new RectF();
-
-        /** Colour-rich glass: the blurred backdrop behind this tile, more saturated, brighter and slightly magnified. */
-        private void lens(Canvas c, float rad) {
-            Bitmap shot = ShadeShot.last();
-            if (shot == null || Glow.realBlur || !(getCallback() instanceof View)) return;
-            View v = (View) getCallback();
-            View root = v.getRootView();
-            if (root.getWidth() <= 0 || root.getHeight() <= 0) return;
-            if (lensPaint == null) {
-                android.graphics.ColorMatrix m = new android.graphics.ColorMatrix();
-                m.setSaturation(2.2f);
-                android.graphics.ColorMatrix lift = new android.graphics.ColorMatrix();
-                lift.setScale(1.18f, 1.18f, 1.18f, 1f);
-                m.postConcat(lift);
-                lensPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-                lensPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));
-            }
-            v.getLocationInWindow(at);
-            dst.set(-at[0], -at[1], root.getWidth() - at[0], root.getHeight() - at[1]);
-            if (!dst.contains(rf)) return; // never draw a half-covered tile
-            lensClip.reset();
-            if (Glow.squ(rf, rad)) Squircle.path(lensClip, rf, rad); else lensClip.addRoundRect(rf, rad, rad, Path.Direction.CW);
-            c.save();
-            c.clipPath(lensClip);
-            c.scale(1.12f, 1.12f, rf.centerX(), rf.centerY());
-            c.drawBitmap(shot, null, dst, lensPaint);
-            c.restore();
         }
 
         @Override public void setAlpha(int a) { f.setAlpha(a); rim.setAlpha(a); sheen.setAlpha(a); }
@@ -3937,7 +3943,7 @@ final class Overlay {
 
     /** Small drawn icons so we depend on no resources. */
     static final class Glyph extends View {
-        static final int PLAY = 0, PAUSE = 1, PREV = 2, NEXT = 3, SUN = 4, SPEAKER = 5, GEAR = 6, EDIT = 7, CHECK = 8;
+        static final int PLUS = 9, POWER = 10, PLAY = 0, PAUSE = 1, PREV = 2, NEXT = 3, SUN = 4, SPEAKER = 5, GEAR = 6, EDIT = 7, CHECK = 8;
         int type, color;
         static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
         static final Path PATH = new Path();
@@ -3957,6 +3963,19 @@ final class Overlay {
             try {
                 if (type == GEAR) { Icons.draw(c, "settings", cx, cy, s * 0.95f, color); return; }
                 if (type == EDIT) { Icons.draw(c, "square-pen", cx, cy, s * 0.95f, color); return; }
+                if (type == PLUS || type == POWER) {
+                    P.setStyle(Paint.Style.STROKE); P.setStrokeCap(Paint.Cap.ROUND); P.setStrokeWidth(s * 0.12f); P.setColor(color);
+                    if (type == PLUS) {
+                        c.drawLine(cx - s * 0.36f, cy, cx + s * 0.36f, cy, P);
+                        c.drawLine(cx, cy - s * 0.36f, cx, cy + s * 0.36f, P);
+                    } else {
+                        R.set(cx - s * 0.36f, cy - s * 0.34f, cx + s * 0.36f, cy + s * 0.38f);
+                        c.drawArc(R, -55f, 290f, false, P);
+                        c.drawLine(cx, cy - s * 0.44f, cx, cy - s * 0.04f, P);
+                    }
+                    P.setStyle(Paint.Style.FILL);
+                    return;
+                }
                 if (type == CHECK) { Icons.draw(c, "check", cx, cy, s * 1.05f, color); return; }
                 P.setColor(color);
                 P.setStyle(Paint.Style.FILL);

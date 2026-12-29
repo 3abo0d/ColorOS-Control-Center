@@ -5,26 +5,26 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.RectF;
-import android.graphics.drawable.Drawable;
+import android.graphics.Rect;
+import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewParent;
 
 /**
- * Full-screen backdrop behind the whole Control Center.
- * v4.3.0: by default this is a frozen, pre-blurred capture of what is behind the shade (see ShadeShot), drawn as one
- * bitmap, so there is no live blur cost. The old live BackgroundBlurDrawable is only used when "Live blur" is switched on.
+ * Full-screen backdrop: ONE blurred capture per opening, faded in once, then static.
+ * It always covers the whole window; CC cancels its own pull transform on this view (see syncNativeMotion),
+ * so nothing drawn here depends on where the finger was when it was drawn.
  */
 final class BackdropBlur extends View {
-    /** Shared pixel radius used by per-element glass, so tiles never blur less than the panel behind them. */
     static volatile int radiusPx;
     private final int pct;
-    private Bitmap cur, prev;
+    private Bitmap cur;
     private float fade = 1f;
+    private long openedAt;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final RectF dst = new RectF();
+    private final Rect dst = new Rect();
     private ValueAnimator anim;
 
-    /** Fast mode caps the radius: blur cost grows with it, and this is the one layer that is always on screen. */
     static int calc(int pct) { int r = Math.round(pct * 1.8f); return Glassify.quality == 0 ? Math.min(r, 60) : r; }
 
     BackdropBlur(Context c, int pct) {
@@ -34,42 +34,30 @@ final class BackdropBlur extends View {
         setTag("backdrop");
     }
 
-    boolean hasShot() { return cur != null; }
-
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        radiusPx = calc(pct);
-        if (Overlay.Glow.realBlur) {
-            if (radiusPx <= 0) return;
-            radiusPx = Math.min(radiusPx, 40); // live blur cost grows with the radius
-            Drawable b = RealBlur.create(this, radiusPx, 0f, 0x0C000000);
-            if (b != null) { setBackground(b); Glassify.register(b, radiusPx, 0.4f); }
-            return;
-        }
-        if (cur == null) cur = ShadeShot.last();
-        refresh();
+        cur = ShadeShot.last();          // rebuilds reuse the capture: no reload, no flash
+        if (cur == null) open();
     }
 
-    /** Takes a fresh capture (rate limited) and cross-fades to it. */
-    void refresh() {
-        if (Overlay.Glow.realBlur || pct <= 0) return;
-        ShadeShot.request(getContext(), pct, new ShadeShot.Done() {
-            @Override public void on(Bitmap b) { if (b != null && isAttachedToWindow()) swap(b); }
+    /** Called when the panel starts to open. Extra calls during the same pull are ignored. */
+    void open() {
+        long now = SystemClock.uptimeMillis();
+        if (pct <= 0 || now - openedAt < 800L) return;
+        openedAt = now;
+        boolean accepted = ShadeShot.request(getContext(), pct, new ShadeShot.Done() {
+            @Override public void on(Bitmap b) { if (b != null) show(b); }
         });
+        if (accepted) { cur = null; invalidate(); }   // never show the previous app's picture
     }
 
-    private void swap(Bitmap b) {
+    private void show(Bitmap b) {
         if (anim != null) anim.cancel();
-        prev = cur;
         cur = b;
-        fade = 0f;
         anim = ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(prev == null ? 220L : 160L);
+        anim.setDuration(160L);
         anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override public void onAnimationUpdate(ValueAnimator a) { fade = (Float) a.getAnimatedValue(); invalidate(); }
-        });
-        anim.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator a) { prev = null; fade = 1f; invalidate(); }
         });
         anim.start();
     }
@@ -77,19 +65,26 @@ final class BackdropBlur extends View {
     @Override protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         if (anim != null) { anim.cancel(); anim = null; }
+        fade = 1f;
     }
 
     @Override protected void onDraw(Canvas c) {
-        if (cur == null || Overlay.Glow.realBlur) return;
-        View rv = getRootView();
-        int rw = rv.getWidth(), rh = rv.getHeight();
-        if (rw <= 0 || rh <= 0) { rw = getWidth(); rh = getHeight(); }
-        int[] loc = new int[2];
-        getLocationInWindow(loc);
-        dst.set(-loc[0], -loc[1], rw - loc[0], rh - loc[1]);
-        if (prev != null) { paint.setAlpha(255); c.drawBitmap(prev, null, dst, paint); }
-        paint.setAlpha(Math.round(255f * fade));
-        c.drawBitmap(cur, null, dst, paint);
-        c.drawColor(0x0C000000);
+        View root = getRootView();
+        // position from layout only (never from translation), so a half-open draw cannot be left behind
+        int x = 0, y = 0;
+        for (View v = this; v != root; ) {
+            x += v.getLeft(); y += v.getTop();
+            ViewParent p = v.getParent();
+            if (!(p instanceof View)) break;
+            v = (View) p;
+        }
+        dst.set(-x, -y, Math.max(getWidth(), root.getWidth() - x), Math.max(getHeight(), root.getHeight() - y));
+        if (cur != null) {
+            paint.setAlpha(Math.round(255f * fade));
+            c.drawBitmap(cur, null, dst, paint);
+        }
+        paint.setColor(0x8C000000);
+        c.drawRect(dst, paint);
+        paint.setColor(0xFF000000);
     }
 }
