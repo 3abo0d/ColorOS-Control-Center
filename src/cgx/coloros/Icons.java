@@ -138,7 +138,7 @@ final class Icons {
     static Path path(String name) {
         Path p = CACHE.get(name);
         if (p != null) return p;
-        p = custom(name);
+        p = "bell".equals(name) ? bellShape() : "silent".equals(name) ? silentShape(1f) : custom(name);
         if (p != null) { CACHE.put(name, p); return p; }
         String d = D.get(name);
         if (d == null) return null;
@@ -155,6 +155,60 @@ final class Icons {
         }
         CACHE.put(name, p);
         return p;
+    }
+
+    private static Path bellShape() {
+        Path p = new Path();
+        p.moveTo(12f, 2.4f);
+        p.cubicTo(12.85f, 2.4f, 13.5f, 3.05f, 13.5f, 3.9f);
+        p.lineTo(13.5f, 4.4f);
+        p.cubicTo(16.4f, 5.1f, 18.3f, 7.6f, 18.3f, 10.7f);
+        p.lineTo(18.3f, 14.4f);
+        p.lineTo(20f, 16.7f);
+        p.cubicTo(20.5f, 17.45f, 20f, 18.4f, 19.1f, 18.4f);
+        p.lineTo(4.9f, 18.4f);
+        p.cubicTo(4f, 18.4f, 3.5f, 17.45f, 4f, 16.7f);
+        p.lineTo(5.7f, 14.4f);
+        p.lineTo(5.7f, 10.7f);
+        p.cubicTo(5.7f, 7.6f, 7.6f, 5.1f, 10.5f, 4.4f);
+        p.lineTo(10.5f, 3.9f);
+        p.cubicTo(10.5f, 3.05f, 11.15f, 2.4f, 12f, 2.4f);
+        p.close();
+        p.moveTo(9.5f, 19.6f);
+        p.lineTo(14.5f, 19.6f);
+        p.cubicTo(14.3f, 20.95f, 13.25f, 21.9f, 12f, 21.9f);
+        p.cubicTo(10.75f, 21.9f, 9.7f, 20.95f, 9.5f, 19.6f);
+        p.close();
+        return p;
+    }
+
+    private static Path bar(float k, float width) {
+        Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
+        s.setStyle(Paint.Style.STROKE); s.setStrokeCap(Paint.Cap.ROUND); s.setStrokeWidth(width);
+        Path line = new Path(), out = new Path();
+        line.moveTo(3.6f, 3f);
+        line.lineTo(3.6f + 16.8f * k, 3f + 18f * k);
+        s.getFillPath(line, out);
+        return out;
+    }
+
+    /** Solid bell struck through; k draws the slash from 0 to 1. */
+    private static Path silentShape(float k) {
+        Path p = bellShape();
+        if (k <= 0f) return p;
+        p.op(bar(k, 4.2f), Path.Op.DIFFERENCE);
+        p.op(bar(k, 1.8f), Path.Op.UNION);
+        return p;
+    }
+
+    static void silent(Canvas c, float cx, float cy, float size, int color, float k) {
+        PAINT.setStyle(Paint.Style.FILL);
+        PAINT.setColor(color);
+        c.save();
+        c.translate(cx - size / 2f, cy - size / 2f);
+        c.scale(size / 24f, size / 24f);
+        c.drawPath(silentShape(k), PAINT);
+        c.restore();
     }
 
     static void draw(Canvas c, String name, float cx, float cy, float size, int color) {

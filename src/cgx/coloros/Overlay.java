@@ -2646,6 +2646,7 @@ final class Overlay {
         Runnable onTap;
         boolean wideMode;
         View disc;
+        private int fxKey = -1;
 
         private void addDisc(int size, int left, int top, int gravity) {
             disc = new View(getContext());
@@ -2761,19 +2762,28 @@ final class Overlay {
             try { Object l0 = XposedHelpers.getObjectField(st, "label"); if (l0 != null) lab = String.valueOf(l0).toLowerCase(Locale.ROOT); } catch (Throwable ignore) { }
             final String key = spec + " " + lab;
             String nm = Icons.nameFor(key);
+            int ringMode = 0;
+            if ("bell".equals(nm) || "vibrate".equals(nm) || "silent".equals(nm)) {   // the icon follows the real ringer mode
+                AudioManager am0 = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+                ringMode = am0.getRingerMode();
+                nm = ringMode == AudioManager.RINGER_MODE_NORMAL ? "bell" : ringMode == AudioManager.RINGER_MODE_VIBRATE ? "vibrate" : "silent";
+            }
             int typeColor = nm == null ? 0xFF0A84FF : Icons.colorFor(nm);
             if (chosenAccent != 0) typeColor = chosenAccent;
             int style = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("active_style", 0);
             final boolean rot = "rotate".equals(nm), silent = "silent".equals(nm);
             final int iconColor;
             if (rot && wideMode) { bg.setFill(0x22FFFFFF); iconColor = active ? Color.WHITE : 0xFF0A84FF; }   // text stays readable: never a white slab
-            else if (((rot && !active) || silent) && !wideMode) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked / silent = white tile, red icon
+            else if (rot && !active && !wideMode) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked = white tile, red icon
             else if (style == 1 || solid) {
                 if (solid && (spec.contains("cell") || spec.contains("mobile") || spec.contains("sim") || spec.contains("data"))) activeColor = 0xFF30D158;
                 bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
-            else { bg.setFill(0x22FFFFFF); iconColor = (active && !rot) ? typeColor : 0xF2FFFFFF; }
+            else { bg.setFill(0x22FFFFFF);
+                boolean onSkin = "plane".equals(nm) || "flashlight".equals(nm) || "bell".equals(nm) || "moon".equals(nm) || "wifi".equals(nm) || "bluetooth".equals(nm);
+                iconColor = (active && !rot && !onSkin) ? typeColor : 0xF2FFFFFF; }
             bg.setGlow(0xFFFFFFFF, active ? 0.45f : 0.3f);
             Drawable dr = (rot && active) ? null : (SpecIcon.supports(key) ? new SpecIcon(key, iconColor) : null);
+            if (ringMode != 0 || "bell".equals(nm) || "silent".equals(nm)) dr = SpecIcon.named(nm, iconColor);
             try {
                 if (dr == null) {
                 Object ic = XposedHelpers.getObjectField(st, "icon");
@@ -2796,6 +2806,20 @@ final class Overlay {
             if ("arrow-up-down".equals(nm)) dr = new SignalIcon(iconColor, signalLevel(getContext()));
             icon.setImageDrawable(dr);
             if (dr instanceof SpecIcon) icon.clearColorFilter(); else icon.setColorFilter(iconColor, PorterDuff.Mode.SRC_IN);
+
+            // looks and motion: coloured glass while active, a one-shot animation when it changes
+            boolean lit = "bell".equals(nm) ? ringMode == AudioManager.RINGER_MODE_NORMAL : active;
+            if (!solid) {
+                TileFx.skin(this, disc, nm, lit);
+                if (wideMode && !rot) TileFx.pill(this, nm, active, getResources().getDisplayMetrics().density * 100f);
+            } else TileFx.skin(this, disc, "plane".equals(nm) || "flashlight".equals(nm) ? nm : null, lit);
+            if ("flashlight".equals(nm)) TileFx.torch(this, disc, active && !editMode);
+            int now = (active ? 1 : 0) + ringMode * 2;
+            if (state != 0) {
+                if (fxKey >= 0 && fxKey != now && !editMode && getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2) > 0)
+                    TileFx.play(this, disc, icon, dr, nm, lit);
+                fxKey = now;
+            }
             if (labelView != null) {
                 String title;
                 try {

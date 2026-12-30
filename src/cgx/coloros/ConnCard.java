@@ -20,6 +20,9 @@ final class ConnCard extends FrameLayout {
     private final TextView title, sub;
 
     final boolean wideCard;
+    private final FrameLayout discView;
+    private final float corner;
+    private int fxKey = -1;
 
     ConnCard(Context c, final ClassLoader cl, Object tile, boolean wide, int w, int h) {
         super(c);
@@ -30,6 +33,8 @@ final class ConnCard extends FrameLayout {
         Glassify.apply(this, wide ? -1f : Math.round(34 * d), true, false);
         int dia = Math.round((wide ? 46 : 54) * d);
         FrameLayout disc = new FrameLayout(c);
+        discView = disc;
+        corner = (wide ? 100 : 34) * d;
         discBg = new Overlay.GlassBg(0x44FFFFFF, -1);
         discBg.flat = true;
         disc.setBackground(discBg);
@@ -120,5 +125,12 @@ final class ConnCard extends FrameLayout {
             sub.setText(ss);
         } else sub.setText(secondary);
         setAlpha(state == 0 ? 0.5f : 1f);
+        TileFx.pill(this, nm, active, corner);
+        TileFx.skin(discView, null, nm, active);
+        if (state != 0) {
+            int now = active ? 1 : 0;
+            if (fxKey >= 0 && fxKey != now) TileFx.play(this, discView, iconV, new Overlay.SpecIcon(spec + " " + label.toLowerCase(Locale.ROOT), Color.WHITE), nm, active);
+            fxKey = now;
+        }
     }
 }
