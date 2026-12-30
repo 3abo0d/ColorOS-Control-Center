@@ -33,7 +33,6 @@ final class TileFx extends Drawable {
     private static final Map<View, TileFx> RUNNING = new WeakHashMap<>();
     private static final Map<View, TileFx> BEAMS = new WeakHashMap<>();
     private static final Map<View, View> SKINS = new WeakHashMap<>();
-    private static final Map<View, View> PILLS = new WeakHashMap<>();
 
     private final Overlay.CC cc;
     private final View host, disc, iconView;
@@ -61,22 +60,6 @@ final class TileFx extends Drawable {
     static void skin(ViewGroup parent, View disc, String name, boolean active) {
         int[] c = name == null ? null : colors(name);
         put(SKINS, parent, disc, c, active && c != null, true);
-    }
-
-    /** Wi-Fi and Bluetooth fill their whole pill. */
-    static void pill(ViewGroup tile, String name, boolean active, float radius) {
-        boolean wifi = "wifi".equals(name), bt = "bluetooth".equals(name);
-        int[] c = wifi ? new int[]{0xB0233A78, 0xB06F86AC} : bt ? new int[]{0xB0164552, 0xB0568A88} : null;
-        View v = PILLS.get(tile);
-        if (c == null || !active) { if (v != null) fade(v, false); return; }
-        if (v == null) {
-            v = new View(tile.getContext());
-            tile.addView(v, 0, new FrameLayout.LayoutParams(-1, -1));
-            PILLS.put(tile, v);
-            v.setAlpha(0f);
-        }
-        v.setBackground(shade(c, radius));
-        fade(v, true);
     }
 
     private static void put(Map<View, View> map, ViewGroup parent, View disc, int[] c, boolean show, boolean oval) {
@@ -117,6 +100,7 @@ final class TileFx extends Drawable {
             case "flashlight": return new int[]{0xD08A5A34, 0xD0C9A066};
             case "bell": return new int[]{0xC07A465C, 0xC0B98A7E};
             case "moon": return new int[]{0xC0503C74, 0xC08A6E9C};
+            case "wifi": case "bluetooth": return new int[]{0xFF2E96FF, 0xFF0A74E8};
             default: return null;
         }
     }
@@ -134,7 +118,7 @@ final class TileFx extends Drawable {
                     stop(RUNNING.remove(host));
                     TileFx f = new TileFx(cc, host, disc != null ? disc : host, iconView, icon, name == null ? "" : name, on, false);
                     RUNNING.put(host, f);
-                    f.start("plane".equals(f.name) ? 1500L : "flashlight".equals(f.name) ? 1100L : 900L);
+                    f.start("plane".equals(f.name) ? 1500L : 1250L);
                 } catch (Throwable e) { Hook.log("tile fx: " + e); }
             }
         }, 30L);
@@ -255,6 +239,7 @@ final class TileFx extends Drawable {
             c.drawCircle(cx, cy, r * (1f + 0.35f * span(t, 0f, 0.45f)), p);
             p.setStyle(Paint.Style.FILL);
         }
+        if (!"plane".equals(name)) scene(c);
         float x = cx, y = cy, sx = 1f + 0.14f * press, sy = sx, rot = 0f, ia = 1f;
         float e = ease(span(t, 0f, 0.7f));
         switch (name) {
@@ -295,6 +280,95 @@ final class TileFx extends Drawable {
         if (on && ("wifi".equals(name) || "arrow-up-down".equals(name))) reveal(c, e);
         if ("silent".equals(name)) Icons.silent(c, 0f, 0f, ir * 2f, argb(alpha, 0xFFFFFF), ease(span(t, 0.08f, 0.55f)));
         else icon(c, ia * alpha);
+        c.restore();
+    }
+
+    /** A small story around each icon, on top of the icon's own move. */
+    private void scene(Canvas c) {
+        if (on) burst(c);
+        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setStrokeCap(Paint.Cap.ROUND);
+        for (int i = 0; i < 6; i++) {
+            float k = span(t, i * 0.09f, 0.45f + i * 0.09f);
+            if (k <= 0f || k >= 1f) continue;
+            float fade = wave(k) * alpha, side = i % 2 == 0 ? 1f : -1f;
+            switch (name) {
+                case "bell": if (on) note(c, cx + side * r * (0.7f + 0.8f * k), cy - r * (0.2f + 1.5f * k), r * 0.17f, fade); break;
+                case "moon": if (on) zed(c, cx + r * (0.4f + 0.9f * k), cy - r * (0.4f + 1.4f * k), r * (0.1f + 0.16f * k), fade); break;
+                case "battery-low": if (on) leaf(c, cx + side * r * 1.3f * k + (float) Math.sin(k * 9f) * r * 0.2f, cy - r * 1.6f * k, r * 0.18f, k * 300f * side, fade); break;
+                case "gauge": {   // speed streaks rushing past
+                    float yy = cy + (i - 2.5f) * r * 0.32f, xx = cx + r * (1.8f - 3.6f * k);
+                    line(c, xx, yy, xx + r * 0.7f, yy, fade, 0xFFD08A);
+                    break;
+                }
+                case "arrow-up-down": case "radio": {   // packets going up and coming down
+                    float xx = cx + side * r * (0.55f + 0.1f * i), yy = cy + side * r * (1.3f - 2.6f * k);
+                    line(c, xx, yy, xx, yy + side * r * 0.28f, fade, side > 0 ? 0x6CF09A : 0x8CC8FF);
+                    break;
+                }
+                case "wifi": case "airdrop": case "nfc": {   // wide radar arcs
+                    float d = r * (0.8f + 1.7f * k);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(r * 0.06f); p.setColor(argb((1f - k) * 0.7f * alpha, 0x8CC8FF));
+                    c.drawArc(cx - d, cy - d, cx + d, cy + d, -145f, 110f, false, p);
+                    p.setStyle(Paint.Style.FILL);
+                    break;
+                }
+                case "bluetooth": case "rotate": case "settings": case "sun": {   // satellites circling with a tail
+                    double ang = t * 7f + i * Math.PI / 3;
+                    float d = r * (1f + 0.35f * wave(t));
+                    p.setColor(argb((1f - t) * alpha, "sun".equals(name) ? 0xFFD60A : 0x8CC8FF));
+                    c.drawCircle(cx + (float) Math.cos(ang) * d, cy + (float) Math.sin(ang) * d, r * (0.09f - 0.01f * i), p);
+                    break;
+                }
+                default: break;
+            }
+        }
+        if ("map-pin".equals(name)) {   // radar sweep
+            float d = r * 1.25f, fade = wave(t) * alpha;
+            p.setColor(argb(0.35f * fade, 0x8CC8FF));
+            c.drawArc(cx - d, cy - d, cx + d, cy + d, t * 540f, 55f, true, p);
+        }
+        if ("video".equals(name)) { p.setColor(argb(0.45f * wave(span((t * 3f) % 1f, 0f, 1f)) * (1f - t) * alpha, 0xFF453A)); c.drawCircle(cx, cy, r * 1.3f, p); }
+    }
+
+    /** Coloured sparks thrown out when something switches on. */
+    private void burst(Canvas c) {
+        float k = ease(span(t, 0.05f, 0.6f));
+        if (k <= 0f || k >= 1f) return;
+        int[] col = colors(name);
+        int rgb = col != null ? col[col.length - 1] : Icons.colorFor(name);
+        p.setShader(null); p.setStrokeCap(Paint.Cap.ROUND);
+        for (int i = 0; i < 12; i++) {
+            double ang = i * Math.PI / 6 + 0.26;
+            float far = i % 2 == 0 ? 1f : 0.7f, from = r * (1f + 0.75f * k * far), to = from + r * 0.3f * (1f - k);
+            line(c, cx + (float) Math.cos(ang) * from, cy + (float) Math.sin(ang) * from,
+                    cx + (float) Math.cos(ang) * to, cy + (float) Math.sin(ang) * to, (1f - k) * alpha, rgb);
+        }
+    }
+
+    private void line(Canvas c, float x1, float y1, float x2, float y2, float a, int rgb) {
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(r * 0.08f); p.setColor(argb(a, rgb));
+        c.drawLine(x1, y1, x2, y2, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private void note(Canvas c, float x, float y, float s, float a) {
+        p.setColor(argb(a, 0xFFFFFF));
+        c.drawCircle(x, y, s * 0.6f, p);
+        line(c, x + s * 0.5f, y, x + s * 0.5f, y - s * 2f, a, 0xFFFFFF);
+        line(c, x + s * 0.5f, y - s * 2f, x + s * 1.3f, y - s * 1.4f, a, 0xFFFFFF);
+    }
+
+    private void zed(Canvas c, float x, float y, float s, float a) {
+        line(c, x - s, y - s, x + s, y - s, a, 0xD9CCFF);
+        line(c, x + s, y - s, x - s, y + s, a, 0xD9CCFF);
+        line(c, x - s, y + s, x + s, y + s, a, 0xD9CCFF);
+    }
+
+    private void leaf(Canvas c, float x, float y, float s, float turn, float a) {
+        c.save(); c.translate(x, y); c.rotate(turn);
+        path.reset(); path.moveTo(-s, 0f); path.quadTo(0f, -s, s, 0f); path.quadTo(0f, s, -s, 0f);
+        p.setColor(argb(a, 0x7BE07B));
+        c.drawPath(path, p);
         c.restore();
     }
 

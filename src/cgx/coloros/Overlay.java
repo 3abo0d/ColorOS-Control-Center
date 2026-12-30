@@ -148,6 +148,7 @@ final class Overlay {
     }
 
     static void tileCall(ClassLoader cl, Object tile, String name) {
+        if (tile instanceof TorchTile) { if ("click".equals(name)) ((TorchTile) tile).toggle(); return; }
         try {
             Class<?> qst = XposedHelpers.findClassIfExists("com.android.systemui.plugins.qs.QSTile", cl);
             Class<?> exp = XposedHelpers.findClassIfExists("com.android.systemui.animation.Expandable", cl);
@@ -2239,6 +2240,15 @@ final class Overlay {
                     out.add(t);
                 }
             } catch (Throwable t) { Hook.log("readTiles: " + t); }
+            if (!out.isEmpty()) {
+                boolean torch = false;
+                for (Object t : out) if (specOf(t).contains("flash") || specOf(t).contains("torch")) torch = true;
+                TorchTile own = torch ? null : TorchTile.get(getContext());
+                if (own != null) {
+                    TorchTile.changed = () -> { main.removeCallbacks(refreshRun); main.postDelayed(refreshRun, 30); };
+                    out.add(own);
+                }
+            }
             return out;
         }
 
@@ -2400,6 +2410,18 @@ final class Overlay {
                 int baseY = y0;
                 gM = M; gBaseY = baseY; gStep = step; gRowH = rowH; gCell = cell; gGap = G;
                 int blockFill = new int[]{0x12FFFFFF, 0x20FFFFFF, 0x3CFFFFFF}[Math.max(0, Math.min(2, layoutPrefs().getInt("block_glass", 1)))];
+
+                if (layoutPrefs().getInt("mig_torch", 0) == 0) {   // put the flashlight on the panel once
+                    SharedPreferences.Editor ed = layoutPrefs().edit().putInt("mig_torch", 1);
+                    if (layoutPrefs().contains(PREF_TILE_VISIBLE)) {
+                        java.util.Set<String> v = visibleSpecs(allTiles);
+                        for (Object t : allTiles) if (specOf(t).contains("flash") || specOf(t).contains("torch")) v.add(specOf(t));
+                        ed.putString(PREF_TILE_VISIBLE, String.join("|", v));
+                    }
+                    ed.commit();
+                    build(w);
+                    return;
+                }
 
                 if (layoutPrefs().getInt("mig_redesign", 0) == 0) {
                     applyRedesign(allTiles);
@@ -2691,7 +2713,7 @@ final class Overlay {
                 @Override public boolean onTouch(View v, MotionEvent ev) {
                     try {
                         int m0 = ev.getActionMasked();
-                        if (m0 == MotionEvent.ACTION_DOWN) { held = false; downX = ev.getRawX(); downY = ev.getRawY(); removeCallbacks(holdRun); if (!editMode) postDelayed(holdRun, HoldMenu.holdMs); }
+                        if (m0 == MotionEvent.ACTION_DOWN) { held = false; downX = ev.getRawX(); downY = ev.getRawY(); removeCallbacks(holdRun); if (!editMode) postDelayed(holdRun, HoldMenu.kind(tile) != 0 ? 1000L : HoldMenu.holdMs); }
                         else if (m0 == MotionEvent.ACTION_MOVE) { if (Math.abs(ev.getRawX() - downX) > 24 || Math.abs(ev.getRawY() - downY) > 24) removeCallbacks(holdRun); }
                         else if (m0 == MotionEvent.ACTION_UP || m0 == MotionEvent.ACTION_CANCEL) removeCallbacks(holdRun);
                         int lvl = v.getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
@@ -2720,7 +2742,7 @@ final class Overlay {
                     if (editMode) return;
                     if (held) { held = false; return; }
                     if (onTap != null) { onTap.run(); return; }
-                    if (v.getWidth() > v.getHeight() * 3 / 2 && HoldMenu.kind(tile) != 0) { removeCallbacks(holdRun); fireLong(); return; }
+                    if (HoldMenu.kind(tile) != 0) { removeCallbacks(holdRun); cycle(HoldMenu.kind(tile)); return; }
                     tileCall(cl, tile, "click");
                 }
             });
@@ -2730,6 +2752,29 @@ final class Overlay {
             setLongClickable(false); // our own timer below decides when a hold counts (Hold time setting)
         }
 
+
+        /** Ringer: Sound, Vibrate, Mute. Focus: Off, Priority, Alarms, Total silence. */
+        void cycle(int kind) {
+            try {
+                HoldMenu.performHaptic(this);
+                if (kind == 1) {
+                    AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+                    int m = am.getRingerMode();
+                    am.setRingerMode(m == AudioManager.RINGER_MODE_NORMAL ? AudioManager.RINGER_MODE_VIBRATE
+                            : m == AudioManager.RINGER_MODE_VIBRATE ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL);
+                } else {
+                    android.app.NotificationManager nm = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+                    int f = nm.getCurrentInterruptionFilter();
+                    nm.setInterruptionFilter(f == android.app.NotificationManager.INTERRUPTION_FILTER_ALL ? android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                            : f == android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY ? android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS
+                            : f == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS ? android.app.NotificationManager.INTERRUPTION_FILTER_NONE
+                            : android.app.NotificationManager.INTERRUPTION_FILTER_ALL);
+                }
+                for (long wait : new long[]{80L, 450L}) postDelayed(() -> {
+                    try { Object st = XposedHelpers.callMethod(tile, "getState"); if (st != null) apply(st); } catch (Throwable ignore) { }
+                }, wait);
+            } catch (Throwable t) { Hook.log("cycle: " + t); tileCall(getContext().getClassLoader(), tile, "click"); }
+        }
 
         void setTall(int dia) {
             wideMode = true;
@@ -2749,6 +2794,12 @@ final class Overlay {
             catch (Throwable t) { Hook.log("tile state read failed " + specOf(tile) + ": " + t.getClass().getSimpleName()); }
             boolean active = state == 2;
             String spec = specOf(tile);
+            int focus = 0;   // the live Do Not Disturb mode: the tile's own state can lag behind it
+            if (HoldMenu.kind(tile) == 2) {
+                android.app.NotificationManager n0 = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+                focus = n0.getCurrentInterruptionFilter();
+                active = focus > android.app.NotificationManager.INTERRUPTION_FILTER_ALL;
+            }
             int activeColor = 0xFF0A84FF;
             if (spec.contains("airplane") || spec.contains("flash") || spec.contains("torch")) activeColor = 0xFFFF9F0A;
             else if (spec.contains("dnd") || spec.contains("zen") || spec.contains("focus")) activeColor = 0xFFBF5AF2;
@@ -2811,10 +2862,9 @@ final class Overlay {
             boolean lit = "bell".equals(nm) ? ringMode == AudioManager.RINGER_MODE_NORMAL : active;
             if (!solid) {
                 TileFx.skin(this, disc, nm, lit);
-                if (wideMode && !rot) TileFx.pill(this, nm, active, getResources().getDisplayMetrics().density * 100f);
             } else TileFx.skin(this, disc, "plane".equals(nm) || "flashlight".equals(nm) ? nm : null, lit);
             if ("flashlight".equals(nm)) TileFx.torch(this, disc, active && !editMode);
-            int now = (active ? 1 : 0) + ringMode * 2;
+            int now = (active ? 1 : 0) + ringMode * 2 + focus * 10;
             if (state != 0) {
                 if (fxKey >= 0 && fxKey != now && !editMode && getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2) > 0)
                     TileFx.play(this, disc, icon, dr, nm, lit);
@@ -2841,6 +2891,8 @@ final class Overlay {
                         int m = am.getRingerMode();
                         sub = m == AudioManager.RINGER_MODE_NORMAL ? "Sound" : m == AudioManager.RINGER_MODE_VIBRATE ? "Vibrate" : "Mute";
                     }
+                    if (focus != 0) sub = focus == android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY ? "Priority"
+                            : focus == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS ? "Alarms" : focus == android.app.NotificationManager.INTERRUPTION_FILTER_NONE ? "Silence" : "Off";
                     if (rot) { sub = ""; }
                     if ("moon".equals(nm) && !active) sub = "";
                     if (sub.isEmpty()) labelView.setText(title);

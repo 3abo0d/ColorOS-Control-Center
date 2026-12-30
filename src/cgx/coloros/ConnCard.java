@@ -21,7 +21,6 @@ final class ConnCard extends FrameLayout {
 
     final boolean wideCard;
     private final FrameLayout discView;
-    private final float corner;
     private int fxKey = -1;
 
     ConnCard(Context c, final ClassLoader cl, Object tile, boolean wide, int w, int h) {
@@ -34,7 +33,6 @@ final class ConnCard extends FrameLayout {
         int dia = Math.round((wide ? 46 : 54) * d);
         FrameLayout disc = new FrameLayout(c);
         discView = disc;
-        corner = (wide ? 100 : 34) * d;
         discBg = new Overlay.GlassBg(0x44FFFFFF, -1);
         discBg.flat = true;
         disc.setBackground(discBg);
@@ -125,7 +123,6 @@ final class ConnCard extends FrameLayout {
             sub.setText(ss);
         } else sub.setText(secondary);
         setAlpha(state == 0 ? 0.5f : 1f);
-        TileFx.pill(this, nm, active, corner);
         TileFx.skin(discView, null, nm, active);
         if (state != 0) {
             int now = active ? 1 : 0;
