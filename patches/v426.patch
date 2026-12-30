@@ -1,0 +1,288 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+index f0c013f..907e074 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -4,5 +4,5 @@ android {
+     namespace = "cgx.coloros"
+     compileSdk = 34
+-    defaultConfig { applicationId = "cgx.coloros.cc"; minSdk = 29; targetSdk = 34; versionCode = 70; versionName = "4.25.0" }
++    defaultConfig { applicationId = "cgx.coloros.cc"; minSdk = 29; targetSdk = 34; versionCode = 71; versionName = "4.26.0" }
+     sourceSets { getByName("main") { manifest.srcFile("AndroidManifest.xml"); java.srcDirs("src"); assets.srcDirs("meta") } }
+     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+diff --git a/src/cgx/coloros/ConnCard.java b/src/cgx/coloros/ConnCard.java
+index 5dd4662..5b9ea5c 100644
+--- a/src/cgx/coloros/ConnCard.java
++++ b/src/cgx/coloros/ConnCard.java
+@@ -22,5 +22,4 @@ final class ConnCard extends FrameLayout {
+     final boolean wideCard;
+     private final FrameLayout discView;
+-    private final float corner;
+     private int fxKey = -1;
+ 
+@@ -35,5 +34,4 @@ final class ConnCard extends FrameLayout {
+         FrameLayout disc = new FrameLayout(c);
+         discView = disc;
+-        corner = (wide ? 100 : 34) * d;
+         discBg = new Overlay.GlassBg(0x44FFFFFF, -1);
+         discBg.flat = true;
+@@ -126,5 +124,4 @@ final class ConnCard extends FrameLayout {
+         } else sub.setText(secondary);
+         setAlpha(state == 0 ? 0.5f : 1f);
+-        TileFx.pill(this, nm, active, corner);
+         TileFx.skin(discView, null, nm, active);
+         if (state != 0) {
+diff --git a/src/cgx/coloros/Overlay.java b/src/cgx/coloros/Overlay.java
+index 80b8a57..c468d24 100644
+--- a/src/cgx/coloros/Overlay.java
++++ b/src/cgx/coloros/Overlay.java
+@@ -149,4 +149,5 @@ final class Overlay {
+ 
+     static void tileCall(ClassLoader cl, Object tile, String name) {
++        if (tile instanceof TorchTile) { if ("click".equals(name)) ((TorchTile) tile).toggle(); return; }
+         try {
+             Class<?> qst = XposedHelpers.findClassIfExists("com.android.systemui.plugins.qs.QSTile", cl);
+@@ -2240,4 +2241,13 @@ final class Overlay {
+                 }
+             } catch (Throwable t) { Hook.log("readTiles: " + t); }
++            if (!out.isEmpty()) {
++                boolean torch = false;
++                for (Object t : out) if (specOf(t).contains("flash") || specOf(t).contains("torch")) torch = true;
++                TorchTile own = torch ? null : TorchTile.get(getContext());
++                if (own != null) {
++                    TorchTile.changed = () -> { main.removeCallbacks(refreshRun); main.postDelayed(refreshRun, 30); };
++                    out.add(own);
++                }
++            }
+             return out;
+         }
+@@ -2402,4 +2412,16 @@ final class Overlay {
+                 int blockFill = new int[]{0x12FFFFFF, 0x20FFFFFF, 0x3CFFFFFF}[Math.max(0, Math.min(2, layoutPrefs().getInt("block_glass", 1)))];
+ 
++                if (layoutPrefs().getInt("mig_torch", 0) == 0) {   // put the flashlight on the panel once
++                    SharedPreferences.Editor ed = layoutPrefs().edit().putInt("mig_torch", 1);
++                    if (layoutPrefs().contains(PREF_TILE_VISIBLE)) {
++                        java.util.Set<String> v = visibleSpecs(allTiles);
++                        for (Object t : allTiles) if (specOf(t).contains("flash") || specOf(t).contains("torch")) v.add(specOf(t));
++                        ed.putString(PREF_TILE_VISIBLE, String.join("|", v));
++                    }
++                    ed.commit();
++                    build(w);
++                    return;
++                }
++
+                 if (layoutPrefs().getInt("mig_redesign", 0) == 0) {
+                     applyRedesign(allTiles);
+@@ -2692,5 +2714,5 @@ final class Overlay {
+                     try {
+                         int m0 = ev.getActionMasked();
+-                        if (m0 == MotionEvent.ACTION_DOWN) { held = false; downX = ev.getRawX(); downY = ev.getRawY(); removeCallbacks(holdRun); if (!editMode) postDelayed(holdRun, HoldMenu.holdMs); }
++                        if (m0 == MotionEvent.ACTION_DOWN) { held = false; downX = ev.getRawX(); downY = ev.getRawY(); removeCallbacks(holdRun); if (!editMode) postDelayed(holdRun, HoldMenu.kind(tile) != 0 ? 1000L : HoldMenu.holdMs); }
+                         else if (m0 == MotionEvent.ACTION_MOVE) { if (Math.abs(ev.getRawX() - downX) > 24 || Math.abs(ev.getRawY() - downY) > 24) removeCallbacks(holdRun); }
+                         else if (m0 == MotionEvent.ACTION_UP || m0 == MotionEvent.ACTION_CANCEL) removeCallbacks(holdRun);
+@@ -2721,5 +2743,5 @@ final class Overlay {
+                     if (held) { held = false; return; }
+                     if (onTap != null) { onTap.run(); return; }
+-                    if (v.getWidth() > v.getHeight() * 3 / 2 && HoldMenu.kind(tile) != 0) { removeCallbacks(holdRun); fireLong(); return; }
++                    if (HoldMenu.kind(tile) != 0) { removeCallbacks(holdRun); cycle(HoldMenu.kind(tile)); return; }
+                     tileCall(cl, tile, "click");
+                 }
+@@ -2732,4 +2754,27 @@ final class Overlay {
+ 
+ 
++        /** Ringer: Sound, Vibrate, Mute. Focus: Off, Priority, Alarms, Total silence. */
++        void cycle(int kind) {
++            try {
++                HoldMenu.performHaptic(this);
++                if (kind == 1) {
++                    AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
++                    int m = am.getRingerMode();
++                    am.setRingerMode(m == AudioManager.RINGER_MODE_NORMAL ? AudioManager.RINGER_MODE_VIBRATE
++                            : m == AudioManager.RINGER_MODE_VIBRATE ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL);
++                } else {
++                    android.app.NotificationManager nm = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
++                    int f = nm.getCurrentInterruptionFilter();
++                    nm.setInterruptionFilter(f == android.app.NotificationManager.INTERRUPTION_FILTER_ALL ? android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
++                            : f == android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY ? android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS
++                            : f == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS ? android.app.NotificationManager.INTERRUPTION_FILTER_NONE
++                            : android.app.NotificationManager.INTERRUPTION_FILTER_ALL);
++                }
++                for (long wait : new long[]{80L, 450L}) postDelayed(() -> {
++                    try { Object st = XposedHelpers.callMethod(tile, "getState"); if (st != null) apply(st); } catch (Throwable ignore) { }
++                }, wait);
++            } catch (Throwable t) { Hook.log("cycle: " + t); tileCall(getContext().getClassLoader(), tile, "click"); }
++        }
++
+         void setTall(int dia) {
+             wideMode = true;
+@@ -2750,4 +2795,10 @@ final class Overlay {
+             boolean active = state == 2;
+             String spec = specOf(tile);
++            int focus = 0;   // the live Do Not Disturb mode: the tile's own state can lag behind it
++            if (HoldMenu.kind(tile) == 2) {
++                android.app.NotificationManager n0 = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
++                focus = n0.getCurrentInterruptionFilter();
++                active = focus > android.app.NotificationManager.INTERRUPTION_FILTER_ALL;
++            }
+             int activeColor = 0xFF0A84FF;
+             if (spec.contains("airplane") || spec.contains("flash") || spec.contains("torch")) activeColor = 0xFFFF9F0A;
+@@ -2812,8 +2863,7 @@ final class Overlay {
+             if (!solid) {
+                 TileFx.skin(this, disc, nm, lit);
+-                if (wideMode && !rot) TileFx.pill(this, nm, active, getResources().getDisplayMetrics().density * 100f);
+             } else TileFx.skin(this, disc, "plane".equals(nm) || "flashlight".equals(nm) ? nm : null, lit);
+             if ("flashlight".equals(nm)) TileFx.torch(this, disc, active && !editMode);
+-            int now = (active ? 1 : 0) + ringMode * 2;
++            int now = (active ? 1 : 0) + ringMode * 2 + focus * 10;
+             if (state != 0) {
+                 if (fxKey >= 0 && fxKey != now && !editMode && getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2) > 0)
+@@ -2842,4 +2892,6 @@ final class Overlay {
+                         sub = m == AudioManager.RINGER_MODE_NORMAL ? "Sound" : m == AudioManager.RINGER_MODE_VIBRATE ? "Vibrate" : "Mute";
+                     }
++                    if (focus != 0) sub = focus == android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY ? "Priority"
++                            : focus == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS ? "Alarms" : focus == android.app.NotificationManager.INTERRUPTION_FILTER_NONE ? "Silence" : "Off";
+                     if (rot) { sub = ""; }
+                     if ("moon".equals(nm) && !active) sub = "";
+diff --git a/src/cgx/coloros/TileFx.java b/src/cgx/coloros/TileFx.java
+index e575a30..3d049ca 100644
+--- a/src/cgx/coloros/TileFx.java
++++ b/src/cgx/coloros/TileFx.java
+@@ -34,5 +34,4 @@ final class TileFx extends Drawable {
+     private static final Map<View, TileFx> BEAMS = new WeakHashMap<>();
+     private static final Map<View, View> SKINS = new WeakHashMap<>();
+-    private static final Map<View, View> PILLS = new WeakHashMap<>();
+ 
+     private final Overlay.CC cc;
+@@ -64,20 +63,4 @@ final class TileFx extends Drawable {
+     }
+ 
+-    /** Wi-Fi and Bluetooth fill their whole pill. */
+-    static void pill(ViewGroup tile, String name, boolean active, float radius) {
+-        boolean wifi = "wifi".equals(name), bt = "bluetooth".equals(name);
+-        int[] c = wifi ? new int[]{0xB0233A78, 0xB06F86AC} : bt ? new int[]{0xB0164552, 0xB0568A88} : null;
+-        View v = PILLS.get(tile);
+-        if (c == null || !active) { if (v != null) fade(v, false); return; }
+-        if (v == null) {
+-            v = new View(tile.getContext());
+-            tile.addView(v, 0, new FrameLayout.LayoutParams(-1, -1));
+-            PILLS.put(tile, v);
+-            v.setAlpha(0f);
+-        }
+-        v.setBackground(shade(c, radius));
+-        fade(v, true);
+-    }
+-
+     private static void put(Map<View, View> map, ViewGroup parent, View disc, int[] c, boolean show, boolean oval) {
+         View v = map.get(parent);
+@@ -118,4 +101,5 @@ final class TileFx extends Drawable {
+             case "bell": return new int[]{0xC07A465C, 0xC0B98A7E};
+             case "moon": return new int[]{0xC0503C74, 0xC08A6E9C};
++            case "wifi": case "bluetooth": return new int[]{0xFF2E96FF, 0xFF0A74E8};
+             default: return null;
+         }
+@@ -135,5 +119,5 @@ final class TileFx extends Drawable {
+                     TileFx f = new TileFx(cc, host, disc != null ? disc : host, iconView, icon, name == null ? "" : name, on, false);
+                     RUNNING.put(host, f);
+-                    f.start("plane".equals(f.name) ? 1500L : "flashlight".equals(f.name) ? 1100L : 900L);
++                    f.start("plane".equals(f.name) ? 1500L : 1250L);
+                 } catch (Throwable e) { Hook.log("tile fx: " + e); }
+             }
+@@ -256,4 +240,5 @@ final class TileFx extends Drawable {
+             p.setStyle(Paint.Style.FILL);
+         }
++        if (!"plane".equals(name)) scene(c);
+         float x = cx, y = cy, sx = 1f + 0.14f * press, sy = sx, rot = 0f, ia = 1f;
+         float e = ease(span(t, 0f, 0.7f));
+@@ -299,4 +284,93 @@ final class TileFx extends Drawable {
+     }
+ 
++    /** A small story around each icon, on top of the icon's own move. */
++    private void scene(Canvas c) {
++        if (on) burst(c);
++        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setStrokeCap(Paint.Cap.ROUND);
++        for (int i = 0; i < 6; i++) {
++            float k = span(t, i * 0.09f, 0.45f + i * 0.09f);
++            if (k <= 0f || k >= 1f) continue;
++            float fade = wave(k) * alpha, side = i % 2 == 0 ? 1f : -1f;
++            switch (name) {
++                case "bell": if (on) note(c, cx + side * r * (0.7f + 0.8f * k), cy - r * (0.2f + 1.5f * k), r * 0.17f, fade); break;
++                case "moon": if (on) zed(c, cx + r * (0.4f + 0.9f * k), cy - r * (0.4f + 1.4f * k), r * (0.1f + 0.16f * k), fade); break;
++                case "battery-low": if (on) leaf(c, cx + side * r * 1.3f * k + (float) Math.sin(k * 9f) * r * 0.2f, cy - r * 1.6f * k, r * 0.18f, k * 300f * side, fade); break;
++                case "gauge": {   // speed streaks rushing past
++                    float yy = cy + (i - 2.5f) * r * 0.32f, xx = cx + r * (1.8f - 3.6f * k);
++                    line(c, xx, yy, xx + r * 0.7f, yy, fade, 0xFFD08A);
++                    break;
++                }
++                case "arrow-up-down": case "radio": {   // packets going up and coming down
++                    float xx = cx + side * r * (0.55f + 0.1f * i), yy = cy + side * r * (1.3f - 2.6f * k);
++                    line(c, xx, yy, xx, yy + side * r * 0.28f, fade, side > 0 ? 0x6CF09A : 0x8CC8FF);
++                    break;
++                }
++                case "wifi": case "airdrop": case "nfc": {   // wide radar arcs
++                    float d = r * (0.8f + 1.7f * k);
++                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(r * 0.06f); p.setColor(argb((1f - k) * 0.7f * alpha, 0x8CC8FF));
++                    c.drawArc(cx - d, cy - d, cx + d, cy + d, -145f, 110f, false, p);
++                    p.setStyle(Paint.Style.FILL);
++                    break;
++                }
++                case "bluetooth": case "rotate": case "settings": case "sun": {   // satellites circling with a tail
++                    double ang = t * 7f + i * Math.PI / 3;
++                    float d = r * (1f + 0.35f * wave(t));
++                    p.setColor(argb((1f - t) * alpha, "sun".equals(name) ? 0xFFD60A : 0x8CC8FF));
++                    c.drawCircle(cx + (float) Math.cos(ang) * d, cy + (float) Math.sin(ang) * d, r * (0.09f - 0.01f * i), p);
++                    break;
++                }
++                default: break;
++            }
++        }
++        if ("map-pin".equals(name)) {   // radar sweep
++            float d = r * 1.25f, fade = wave(t) * alpha;
++            p.setColor(argb(0.35f * fade, 0x8CC8FF));
++            c.drawArc(cx - d, cy - d, cx + d, cy + d, t * 540f, 55f, true, p);
++        }
++        if ("video".equals(name)) { p.setColor(argb(0.45f * wave(span((t * 3f) % 1f, 0f, 1f)) * (1f - t) * alpha, 0xFF453A)); c.drawCircle(cx, cy, r * 1.3f, p); }
++    }
++
++    /** Coloured sparks thrown out when something switches on. */
++    private void burst(Canvas c) {
++        float k = ease(span(t, 0.05f, 0.6f));
++        if (k <= 0f || k >= 1f) return;
++        int[] col = colors(name);
++        int rgb = col != null ? col[col.length - 1] : Icons.colorFor(name);
++        p.setShader(null); p.setStrokeCap(Paint.Cap.ROUND);
++        for (int i = 0; i < 12; i++) {
++            double ang = i * Math.PI / 6 + 0.26;
++            float far = i % 2 == 0 ? 1f : 0.7f, from = r * (1f + 0.75f * k * far), to = from + r * 0.3f * (1f - k);
++            line(c, cx + (float) Math.cos(ang) * from, cy + (float) Math.sin(ang) * from,
++                    cx + (float) Math.cos(ang) * to, cy + (float) Math.sin(ang) * to, (1f - k) * alpha, rgb);
++        }
++    }
++
++    private void line(Canvas c, float x1, float y1, float x2, float y2, float a, int rgb) {
++        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(r * 0.08f); p.setColor(argb(a, rgb));
++        c.drawLine(x1, y1, x2, y2, p);
++        p.setStyle(Paint.Style.FILL);
++    }
++
++    private void note(Canvas c, float x, float y, float s, float a) {
++        p.setColor(argb(a, 0xFFFFFF));
++        c.drawCircle(x, y, s * 0.6f, p);
++        line(c, x + s * 0.5f, y, x + s * 0.5f, y - s * 2f, a, 0xFFFFFF);
++        line(c, x + s * 0.5f, y - s * 2f, x + s * 1.3f, y - s * 1.4f, a, 0xFFFFFF);
++    }
++
++    private void zed(Canvas c, float x, float y, float s, float a) {
++        line(c, x - s, y - s, x + s, y - s, a, 0xD9CCFF);
++        line(c, x + s, y - s, x - s, y + s, a, 0xD9CCFF);
++        line(c, x - s, y + s, x + s, y + s, a, 0xD9CCFF);
++    }
++
++    private void leaf(Canvas c, float x, float y, float s, float turn, float a) {
++        c.save(); c.translate(x, y); c.rotate(turn);
++        path.reset(); path.moveTo(-s, 0f); path.quadTo(0f, -s, s, 0f); path.quadTo(0f, s, -s, 0f);
++        p.setColor(argb(a, 0x7BE07B));
++        c.drawPath(path, p);
++        c.restore();
++    }
++
+     /** Wi-Fi lights from its dot outwards; signal bars rise from the left. The unlit part stays faint. */
+     private void reveal(Canvas c, float e) {
