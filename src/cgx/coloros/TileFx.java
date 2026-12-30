@@ -9,9 +9,6 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
-import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
@@ -40,7 +37,6 @@ final class TileFx extends Drawable {
     private final String name;
     private final boolean on, beam;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final Rect old = new Rect();
     private final float[] pt = new float[2];
@@ -51,7 +47,6 @@ final class TileFx extends Drawable {
     private TileFx(Overlay.CC cc, View host, View disc, View iconView, Drawable icon, String name, boolean on, boolean beam) {
         this.cc = cc; this.host = host; this.disc = disc; this.iconView = iconView;
         this.icon = icon; this.name = name; this.on = on; this.beam = beam;
-        light.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
     }
 
     // ------------------------------------------------------------------ persistent looks
@@ -239,7 +234,7 @@ final class TileFx extends Drawable {
             c.drawCircle(cx, cy, r * (1f + 0.35f * span(t, 0f, 0.45f)), p);
             p.setStyle(Paint.Style.FILL);
         }
-        if (!"plane".equals(name)) scene(c);
+        if (!"plane".equals(name) && !"flashlight".equals(name)) scene(c);
         float x = cx, y = cy, sx = 1f + 0.14f * press, sy = sx, rot = 0f, ia = 1f;
         float e = ease(span(t, 0f, 0.7f));
         switch (name) {
@@ -458,30 +453,8 @@ final class TileFx extends Drawable {
     }
 
     private void drawBeam(Canvas c) {
-        float e = ease(t), top = Math.max(0f, cy - (cy) * e);
-        float a = alpha * e;
-        // three nested cones give soft edges without a blur pass
-        for (int i = 0; i < 3; i++) {
-            float near = r * (0.62f - 0.16f * i), far = r * (3.6f - 1.05f * i);
-            path.reset();
-            path.moveTo(cx - near, cy - r * 0.4f); path.lineTo(cx - far, top); path.lineTo(cx + far, top);
-            path.lineTo(cx + near, cy - r * 0.4f); path.close();
-            light.setShader(new LinearGradient(cx, cy - r * 0.4f, cx, top,
-                    new int[]{argb(0.26f * a, 0xFFE2A0), argb(0.09f * a, 0xFFD890), 0x00FFD890},
-                    new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
-            c.drawPath(path, light);
-        }
-        float hy = cy - r * 0.55f;
-        light.setShader(new RadialGradient(cx, hy, r * 1.25f, argb(0.75f * a, 0xFFF0C8), 0x00FFD890, Shader.TileMode.CLAMP));
-        c.drawCircle(cx, hy, r * 1.25f, light);
-        light.setShader(null);
-        if (t < 1f) for (int i = 0; i < 14; i++) {   // sparks, only while the beam opens
-            float k = span(t, (i % 5) * 0.07f, 0.6f + (i % 5) * 0.1f);
-            if (k <= 0f || k >= 1f) continue;
-            float dx = (float) Math.sin(i * 12.9f) * r * 1.6f * k, dy = -r * (0.7f + 2.4f * k) - (i % 3) * r * 0.3f;
-            light.setColor(argb((1f - k) * alpha, 0xFFF4D6));
-            c.drawCircle(cx + dx, cy + dy, r * 0.045f, light);
-        }
+        float e = ease(t), mouth = cy - r * 0.55f;
+        TorchBeam.draw(c, cx, cy, r, mouth * (1f - e), 0.35f + 0.65f * e, alpha * e);
     }
 
     @Override public void setAlpha(int a) { }

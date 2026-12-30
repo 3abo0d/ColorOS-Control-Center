@@ -471,6 +471,7 @@ final class HoldMenu extends FrameLayout {
         final Context c = getContext();
         if (nm.equals("moon")) { dndMenu(c); return; }
         if (nm.equals("silent") || nm.equals("vibrate") || nm.equals("bell")) { ringerMenu(c); return; }
+        if (nm.equals("flashlight")) { torchMenu(c); return; }
         col.addView(makeHead(c));
 
         try { extras(c); } catch (Throwable t) { Hook.log("holdmenu extras " + spec + ": " + t); }
@@ -479,6 +480,17 @@ final class HoldMenu extends FrameLayout {
             @Override public void run() { host.closePage(); Overlay.tileCall(host.cl, tile, "longClick"); }
         }));
         finish(280);
+    }
+
+    /** The light slider floats on its own, with no card behind it. */
+    private void torchMenu(final Context c) {
+        style = 2;
+        boolean on = false;
+        try { on = XposedHelpers.getIntField(XposedHelpers.callMethod(tile, "getState"), "state") == 2; } catch (Throwable ignore) { }
+        card.setBackground(null);
+        col.setPadding(0, 0, 0, 0);
+        col.addView(new TorchPanel(c, on), new LinearLayout.LayoutParams(-1, -2));
+        finish(240);
     }
 
     /** Small dropdown right above the tile: Sound / Vibrate / Mute. */
