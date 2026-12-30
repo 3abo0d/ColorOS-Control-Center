@@ -83,7 +83,7 @@ final class BackdropBlur extends View {
             paint.setAlpha(Math.round(255f * fade));
             c.drawBitmap(cur, null, dst, paint);
         }
-        paint.setColor(0x52000000);
+        paint.setColor(0x99000000);
         c.drawRect(dst, paint);
         paint.setColor(0xFF000000);
     }

@@ -34,7 +34,7 @@ final class Grow {
     private int l, t, r, b;
     private float fl, ft, fw, fh, now, curRad;
     private int lastBlur = -1;
-    private boolean ready;
+    private boolean ready, closing, done;
     private final float startRad;          // the pressed tile's own corner radius
     private BitmapDrawable tileShot;       // picture of the tile, fading out while the menu fades in
 
@@ -88,12 +88,21 @@ final class Grow {
 
     void close(final Runnable end) {
         if (!ready) { restore(); end.run(); return; }
+        closing = true;
+        final Runnable finish = new Runnable() { @Override public void run() {
+            if (done) return;
+            done = true; restore(); end.run();
+        } };
         lead.start(pos, 0f, 0f, 240f, 0.95f, new SpringDriver.Update() {
             @Override public void on(float v) { pos = Math.max(0f, v); }
         }, null);
         spring.start(now, 0f, 0f, 300f, 0.95f, new SpringDriver.Update() {
-            @Override public void on(float v) { apply(Math.max(0f, v)); }
-        }, new Runnable() { @Override public void run() { restore(); end.run(); } });
+            @Override public void on(float v) {
+                if (done) return;
+                apply(Math.max(0f, v));
+                if (v < 0.04f) card.post(finish);   // do not wait out the spring's long tail
+            }
+        }, finish);
     }
 
     private void measure() {
@@ -132,7 +141,7 @@ final class Grow {
         } else {
             Drawable bg = card.getBackground();
             if (bg instanceof Overlay.GlassBg) {
-                ((Overlay.GlassBg) bg).setFill(mixColor(0x40FFFFFF, fill, light));
+                ((Overlay.GlassBg) bg).setFill(mixColor(0x00262628, fill, light));
                 ((Overlay.GlassBg) bg).setRadius(Math.round(curRad));
             }
             card.setClipToOutline(true);
@@ -151,6 +160,10 @@ final class Grow {
         float k = clamp(v);
         if (page.getBackground() != null) page.getBackground().setAlpha(Math.round(255f * k));
         for (View a : anchors) if (a != null) a.setAlpha(tileComesBack ? clamp((v - 0.35f) / 0.5f) : clamp(1f - v * 8f));
+        if (closing) {   // last stretch: the shape fades away while the real tile fades back in
+            card.setAlpha(clamp(v / 0.3f));
+            for (View a : anchors) if (a != null) a.setAlpha(clamp(1f - v / 0.3f));
+        }
         blur(k);
     }
 

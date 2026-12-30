@@ -768,7 +768,7 @@ final class Overlay {
         void blurBehind(View except, boolean on) {
             try {
                 if (android.os.Build.VERSION.SDK_INT < 31) return;
-                android.graphics.RenderEffect fx = on ? android.graphics.RenderEffect.createBlurEffect(55f, 55f, android.graphics.Shader.TileMode.CLAMP) : null;
+                android.graphics.RenderEffect fx = on ? android.graphics.RenderEffect.createBlurEffect(8f * getResources().getDisplayMetrics().density, 8f * getResources().getDisplayMetrics().density, android.graphics.Shader.TileMode.CLAMP) : null;
                 for (int i = 0; i < getChildCount(); i++) { View ch = getChildAt(i); if (ch != except && (!on || ch.getTag() == null)) ch.setRenderEffect(fx); }
             } catch (Throwable ignore) { }
         }
@@ -803,7 +803,7 @@ final class Overlay {
             if ("media".equals(v.getTag()) && animLevel() > 0 && media != null && media.getWidth() > 0 && ((ViewGroup) v).getChildAt(0) instanceof CardShell) {
                 CardShell shell = (CardShell) ((ViewGroup) v).getChildAt(0);
                 mediaPage = v;
-                mediaGrow = new Grow(this, v, shell, shell.content, media, null, 34 * getResources().getDisplayMetrics().density, 0xD01C1C1E, 24f, false);
+                mediaGrow = new Grow(this, v, shell, shell.content, media, null, 34 * getResources().getDisplayMetrics().density, 0xD01C1C1E, 8f, false);
                 mediaGrow.open();
                 return;
             }
@@ -2645,7 +2645,7 @@ final class Overlay {
 
         private void addDisc(int size, int left, int top, int gravity) {
             disc = new View(getContext());
-            GlassBg db = new GlassBg(0x24FFFFFF, -1);
+            GlassBg db = new GlassBg(0x33FFFFFF, -1);
             db.flat = true;
             disc.setBackground(db);
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(size, size, gravity);
@@ -2887,7 +2887,7 @@ final class Overlay {
                 final Context c = getContext();
                 final float d = c.getResources().getDisplayMetrics().density;
                 final FrameLayout pg = new FrameLayout(c);
-                pg.setBackgroundColor(0x59000000);
+                pg.setBackgroundColor(0x66000000);
                 pg.setClickable(true);
                 pg.setOnClickListener(v -> host.closePage());
                 LinearLayout col = new LinearLayout(c);
@@ -2912,7 +2912,7 @@ final class Overlay {
                 try {
                     LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(-2, -2);
                     xp.topMargin = Math.round(22 * d);
-                    col.addView(ExpandedExtras.buttons(c), xp);
+                    col.addView(ExpandedExtras.buttons(c, isVol), xp);
                 } catch (Throwable t) { Hook.log("expanded extras: " + t); }
                 pg.addView(col, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
                 host.showPage(pg);
@@ -3639,7 +3639,7 @@ final class Overlay {
                 final float d = c.getResources().getDisplayMetrics().density;
                 int hostW = host.getWidth() > 0 ? host.getWidth() : Math.round(360 * d);
                 final FrameLayout pg = new FrameLayout(c);
-                pg.setBackgroundColor(full ? 0 : 0x99000000);
+                pg.setBackgroundColor(full ? 0 : 0x66000000);
                 if (!full) pg.setTag("media");
                 pg.setClickable(true);
                 if (!full) pg.setOnClickListener(v -> host.closePage());
@@ -4049,7 +4049,10 @@ final class Overlay {
                 float half = Math.min(b.width(), b.height()) / 2f;
                 float rad = radius < 0 ? half : Math.min(radius, half);
                 rf.set(b);
-                f.setColor(fill);
+                int paint = fill, alpha = fill >>> 24;
+                if (!flat && (fill & 0xFFFFFF) == 0xFFFFFF && alpha > 0 && alpha <= 0x50)
+                    paint = alpha > 0x28 ? 0xC03A3A3C : 0xB82A2A2C;
+                f.setColor(paint);
                 Glow.shape(c, rf, rad, f);
                 float h = rim.getStrokeWidth() / 2f;
                 rf.set(b.left + h, b.top + h, b.right - h, b.bottom - h);

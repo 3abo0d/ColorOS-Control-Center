@@ -909,10 +909,10 @@ final class HoldMenu extends FrameLayout {
         if (style == 3 || kind(tile) != 0) performHaptic(this);
         if (anchor != null && Motion.fly && from != null) {
             boolean small = style == 1 || style == 3;
-            setBackgroundColor(small ? 0x66000000 : 0x99000000);
+            setBackgroundColor(0x66000000);
             View caption = anchor instanceof Overlay.TileBtn ? ((Overlay.TileBtn) anchor).labelView : null;
             grow = new Grow(host, this, card, card.getChildAt(0), anchor, caption, d * (small ? 16 : 34),
-                    style == 2 ? 0 : 0xD01C1C1E, small ? 8f : 24f, small);
+                    style == 2 ? 0 : 0xD01C1C1E, 8f, small);
             grow.open();
             return;
         }
