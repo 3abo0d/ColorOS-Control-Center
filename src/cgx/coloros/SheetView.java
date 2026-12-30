@@ -176,7 +176,7 @@ final class SheetView extends FrameLayout {
                 panel.setScaleX(1f); panel.setScaleY(1f); panel.setAlpha(1f); panel.setRotationX(0f); setScrim(1f);
                 layer(false);
                 Glint.play(panel);
-                if (Tilt.haptic) { try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { } }
+                if (Tilt.haptic) { HoldMenu.buzz(this, android.os.VibrationEffect.EFFECT_TICK); }
             }
         });
     }

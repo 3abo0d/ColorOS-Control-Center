@@ -76,6 +76,13 @@ final class Icons {
                 for (int i = 0; i < 4; i++)
                     dots.addRoundRect(new RectF(3 + i * 5f, 15 - i * 3.3f, 6.4f + i * 5f, 20), 1.1f, 1.1f, Path.Direction.CW);
                 break;
+            case "music": // two beamed notes
+                dots.addCircle(7, 18, 3, Path.Direction.CW);
+                dots.addCircle(17, 16, 3, Path.Direction.CW);
+                dots.addRect(8.3f, 7, 10, 18, Path.Direction.CW);
+                dots.addRect(18.3f, 5, 20, 16, Path.Direction.CW);
+                dots.moveTo(8.3f, 6); dots.lineTo(20, 3.4f); dots.lineTo(20, 7.4f); dots.lineTo(8.3f, 10); dots.close();
+                break;
             case "airdrop":
                 for (float r : new float[]{4, 7, 10}) s.addArc(new RectF(12 - r, 12 - r, 12 + r, 12 + r), 125, 290);
                 dots.addCircle(12, 12, 1.8f, Path.Direction.CW);

@@ -50,7 +50,7 @@ final class RailView extends View {
         if (!Tilt.haptic) return;
         try {
             android.os.Vibrator vb = (android.os.Vibrator) getContext().getSystemService(android.content.Context.VIBRATOR_SERVICE);
-            vb.vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_TICK));
+            vb.vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_CLICK));
         } catch (Throwable t) {
             try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { }
         }

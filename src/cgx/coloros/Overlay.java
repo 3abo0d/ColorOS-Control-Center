@@ -2950,7 +2950,7 @@ final class Overlay {
             @Override public void run() {
                 if (dragging || inPage) return;
                 longFired = true;
-                try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { }
+                HoldMenu.buzz(this, android.os.VibrationEffect.EFFECT_CLICK);
                 animate().cancel();
                 animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(160L).start();
                 showExpandedControl();
@@ -2973,7 +2973,7 @@ final class Overlay {
                 setTranslationY(0f); setScaleX(1.04f); setScaleY(1.04f);
             }
             boolean atEdge = value <= 0f || value >= 1f;
-            if (atEdge && !edgeHit) { edgeHit = true; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); }
+            if (atEdge && !edgeHit) { edgeHit = true; HoldMenu.buzz(this, android.os.VibrationEffect.EFFECT_TICK); }
             else if (!atEdge) edgeHit = false;
             if (!inPage && anim > 0) ob.update();
             postInvalidateOnAnimation();
@@ -3409,9 +3409,18 @@ final class Overlay {
         }
 
         static void tintSeek(SeekBar s) {
-            s.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-            s.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x4DFFFFFF));
-            s.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+            float d = s.getResources().getDisplayMetrics().density;
+            android.graphics.drawable.GradientDrawable back = new android.graphics.drawable.GradientDrawable(), fill = new android.graphics.drawable.GradientDrawable();
+            back.setColor(0x40FFFFFF); back.setCornerRadius(3 * d);
+            fill.setColor(0xF2FFFFFF); fill.setCornerRadius(3 * d);
+            android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{back,
+                    new android.graphics.drawable.ClipDrawable(fill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)});
+            l.setId(0, android.R.id.background); l.setId(1, android.R.id.progress);
+            for (int i = 0; i < 2; i++) { l.setLayerHeight(i, Math.round(6 * d)); l.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL); }
+            s.setProgressDrawable(l);
+            s.setThumb(null);
+            s.setSplitTrack(false);
+            s.setPadding(0, 0, 0, 0);
         }
 
         View buildMusicPage(final CC host) {
@@ -3421,13 +3430,13 @@ final class Overlay {
                 final float d = c.getResources().getDisplayMetrics().density;
                 int hostW = host.getWidth() > 0 ? host.getWidth() : Math.round(360 * d);
                 final FrameLayout pg = new FrameLayout(c);
-                int cardW = hostW - Math.round(52 * d), pad = Math.round(18 * d);
-                final int sr = Math.round(40 * d);
+                int cardW = Math.round(hostW * 0.72f), pad = Math.round(20 * d);
+                final int sr = Math.round(34 * d);
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
                 final CardShell shell = new CardShell(c);
-                shell.setBackground(new GlassBg(0x30FFFFFF, sr));
+                shell.setBackground(new GlassBg(0xB81C1C1E, sr));
                 shell.setClipToOutline(true);
                 shell.setOutlineProvider(new ViewOutlineProvider() {
                     @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), sr); }
@@ -3446,7 +3455,7 @@ final class Overlay {
                 shell.addView(card, new FrameLayout.LayoutParams(-1, -2));
                 shell.content = card;
 
-                int artSize = cardW - 2 * pad;
+                int artSize = Math.round((cardW - 2 * pad) * 0.84f);
                 FrameLayout artBox = new FrameLayout(c);
                 artBox.setBackground(new GlassBg(0x0AFFFFFF, Math.round(24 * d)));
                 artBox.setClipToOutline(true);
@@ -3458,28 +3467,30 @@ final class Overlay {
                 expandedArt = new ImageView(c);
                 expandedArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 artBox.addView(expandedArt, new FrameLayout.LayoutParams(-1, -1));
-                card.addView(artBox, new LinearLayout.LayoutParams(artSize, artSize));
+                LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(artSize, artSize);
+                abp.gravity = Gravity.CENTER_HORIZONTAL;
+                card.addView(artBox, abp);
 
                 LinearLayout titleRow = new LinearLayout(c);
                 titleRow.setGravity(Gravity.CENTER_VERTICAL);
                 expandedTitle = new TextView(c);
-                expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(21); expandedTitle.setTypeface(Fonts.semi(c));
+                expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(16); expandedTitle.setTypeface(Fonts.semi(c));
                 expandedTitle.setSingleLine(true); expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
                 titleRow.addView(expandedTitle, new LinearLayout.LayoutParams(0, -2, 1f));
                 Icons.V more = new Icons.V(c, "more", 0xCCFFFFFF);
                 more.setOnClickListener(v -> openPlayerApp());
-                titleRow.addView(more, new LinearLayout.LayoutParams(Math.round(34 * d), Math.round(34 * d)));
-                LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(-1, Math.round(38 * d));
+                titleRow.addView(more, new LinearLayout.LayoutParams(Math.round(24 * d), Math.round(24 * d)));
+                LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(-1, Math.round(26 * d));
                 trp.topMargin = Math.round(14 * d);
                 card.addView(titleRow, trp);
                 expandedSub = new TextView(c);
                 expandedSub.setTextColor(0xB3FFFFFF); expandedSub.setTextSize(15); expandedSub.setTypeface(Fonts.regular(c));
                 expandedSub.setSingleLine(true); expandedSub.setEllipsize(TextUtils.TruncateAt.END);
-                card.addView(expandedSub, new LinearLayout.LayoutParams(-1, Math.round(22 * d)));
+                card.addView(expandedSub, new LinearLayout.LayoutParams(-1, -2));
 
                 expandedSeek = new SeekBar(c);
                 tintSeek(expandedSeek);
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Math.round(34 * d));
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Math.round(18 * d));
                 sp.topMargin = Math.round(8 * d);
                 card.addView(expandedSeek, sp);
                 LinearLayout times = new LinearLayout(c);
@@ -3510,7 +3521,7 @@ final class Overlay {
                 Glyph pv = new Glyph(c, Glyph.PREV, 0xEBFFFFFF);
                 expandedPlay = new Glyph(c, Glyph.PLAY, Color.WHITE);
                 Glyph nx = new Glyph(c, Glyph.NEXT, 0xEBFFFFFF);
-                int ch = Math.round(66 * d);
+                int ch = Math.round(46 * d);
                 controls.addView(pv, new LinearLayout.LayoutParams(0, ch, 1f));
                 controls.addView(expandedPlay, new LinearLayout.LayoutParams(0, ch, 1f));
                 controls.addView(nx, new LinearLayout.LayoutParams(0, ch, 1f));
@@ -3537,15 +3548,16 @@ final class Overlay {
                 volRow.addView(new Icons.V(c, "volume-1", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
                 volRow.addView(vol, new LinearLayout.LayoutParams(0, Math.round(38 * d), 1f));
                 volRow.addView(new Icons.V(c, "volume-2", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
-                card.addView(volRow, new LinearLayout.LayoutParams(-1, Math.round(40 * d)));
+                card.addView(volRow, new LinearLayout.LayoutParams(-1, Math.round(30 * d)));
 
-                card.addView(speakerPill(c, d, "", false, pg), pillLp(d, 10, 42));
+                card.addView(speakerPill(c, d, "", false, pg), pillLp(d, 6, 34));
                 View rim = new View(c);
                 rim.setBackground(new GlassBg(0x00000000, sr));
                 shell.addView(rim, new FrameLayout.LayoutParams(-1, -1));
                 col.addView(shell, new LinearLayout.LayoutParams(cardW, -2));
-                col.addView(speakerPill(c, d, "Control Other Speakers & TVs", true, pg), pillLp(d, 16, 46));
-                pg.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+                FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+                at.topMargin = Math.round((host.getHeight() > 0 ? host.getHeight() : getResources().getDisplayMetrics().heightPixels) * 0.14f);
+                pg.addView(col, at);
                 expandedPage = pg;
                 pArt = expandedArt; pBg = expandedBg; pTitle = expandedTitle; pSub = expandedSub;
                 pTime = expandedTime; pTimeEnd = expandedTimeEnd; pPlay = expandedPlay; pSeek = expandedSeek;
@@ -4022,7 +4034,7 @@ final class Overlay {
         void setRadius(int r) { if (r != radius) { radius = r; invalidateSelf(); } }
 
         @Override protected void onBoundsChange(Rect b) {
-            rim.setStrokeWidth(Math.max(1f, b.width() * 0.008f + 0.8f));
+            rim.setStrokeWidth(Math.min(3f, Math.max(1f, b.width() * 0.008f + 0.8f)));
             rim.setShader(new LinearGradient(0, b.top, 0, b.bottom,
                     Glow.level > 0 ? new int[]{0x78FFFFFF, 0x1CFFFFFF, 0x1CFFFFFF, 0x5CFFFFFF} : new int[]{0x40FFFFFF, 0x10FFFFFF, 0x10FFFFFF, 0x30FFFFFF},
                     new float[]{0f, 0.28f, 0.72f, 1f}, Shader.TileMode.CLAMP));

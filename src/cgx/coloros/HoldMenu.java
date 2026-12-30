@@ -87,7 +87,16 @@ final class HoldMenu extends FrameLayout {
         return null;
     }
 
-    static void performHaptic(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); }
+    static void performHaptic(View v) { buzz(v, android.os.VibrationEffect.EFFECT_CLICK); }
+
+    /** Drives the vibrator directly: ColorOS ignores some of the view haptic constants. */
+    static void buzz(View v, int effect) {
+        if (!Tilt.haptic) return;
+        try {
+            android.os.Vibrator vb = (android.os.Vibrator) v.getContext().getSystemService(Context.VIBRATOR_SERVICE);
+            vb.vibrate(android.os.VibrationEffect.createPredefined(effect));
+        } catch (Throwable t) { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); }
+    }
 
     /** ColorOS calls it "Power saving"; we call it what iOS does. */
     static String fix(String t) {
@@ -735,7 +744,7 @@ final class HoldMenu extends FrameLayout {
                     float ppm = getWidth() / 24f;
                     val = Math.max(1f, Math.min(180f, downVal - (e.getX() - downX) / ppm));
                     int mi = Math.round(val);
-                    if (mi != lastTick) { lastTick = mi; try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { } }
+                    if (mi != lastTick) { lastTick = mi; HoldMenu.buzz(HoldMenu.this, android.os.VibrationEffect.EFFECT_TICK); }
                     invalidate();
                     if (onChange != null) onChange.run();
                     return true;
@@ -897,6 +906,7 @@ final class HoldMenu extends FrameLayout {
     float originY() { return oy; }
 
     void animateIn() {
+        if (style == 3 || kind(tile) != 0) performHaptic(this);
         if (anchor != null && Motion.fly && from != null) {
             boolean small = style == 1 || style == 3;
             setBackgroundColor(small ? 0x66000000 : 0x99000000);

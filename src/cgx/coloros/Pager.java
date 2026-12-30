@@ -149,7 +149,7 @@ final class Pager extends FrameLayout {
         if (Math.abs(pos - target) > 0.02f) {
         }
         boost(this);
-        if (Tilt.haptic && Math.abs(pos - target) > 0.02f) { try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { } }
+        if (Tilt.haptic && Math.abs(pos - target) > 0.02f) { HoldMenu.buzz(this, android.os.VibrationEffect.EFFECT_TICK); }
         setLayers(true);
         tiltOn = Tilt.page && Tilt.deg > 0.5f && Math.abs(pos - target) > 0.02f;
         spring.start(pos, velocityPagesPerSec, target, 170f, 0.82f, new SpringDriver.Update() {
