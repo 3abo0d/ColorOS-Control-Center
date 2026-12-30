@@ -2713,7 +2713,7 @@ final class Overlay {
                 @Override public boolean onTouch(View v, MotionEvent ev) {
                     try {
                         int m0 = ev.getActionMasked();
-                        if (m0 == MotionEvent.ACTION_DOWN) { held = false; downX = ev.getRawX(); downY = ev.getRawY(); removeCallbacks(holdRun); if (!editMode) postDelayed(holdRun, HoldMenu.kind(tile) != 0 ? 1000L : HoldMenu.holdMs); }
+                        if (m0 == MotionEvent.ACTION_DOWN) { held = false; downX = ev.getRawX(); downY = ev.getRawY(); removeCallbacks(holdRun); if (!editMode) postDelayed(holdRun, HoldMenu.kind(tile) != 0 ? 400L : HoldMenu.holdMs); }
                         else if (m0 == MotionEvent.ACTION_MOVE) { if (Math.abs(ev.getRawX() - downX) > 24 || Math.abs(ev.getRawY() - downY) > 24) removeCallbacks(holdRun); }
                         else if (m0 == MotionEvent.ACTION_UP || m0 == MotionEvent.ACTION_CANCEL) removeCallbacks(holdRun);
                         int lvl = v.getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
