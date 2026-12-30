@@ -1,9 +1,12 @@
 package cgx.coloros;
 
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -32,6 +35,8 @@ final class Grow {
     private float fl, ft, fw, fh, now, curRad;
     private int lastBlur = -1;
     private boolean ready;
+    private final float startRad;          // the pressed tile's own corner radius
+    private BitmapDrawable tileShot;       // picture of the tile, fading out while the menu fades in
 
     Grow(Overlay.CC host, View page, View card, View content, View anchor, View caption, float radius, int fill, float blurDp, boolean tileComesBack) {
         this.host = host; this.page = page; this.card = card; this.content = content;
@@ -42,6 +47,26 @@ final class Grow {
         anchor.getLocationInWindow(at);
         from = new float[]{at[0], at[1], anchor.getWidth() * anchor.getScaleX(), anchor.getHeight() * anchor.getScaleY()};
         ghost = fill == 0 ? new GradientDrawable() : null;
+        float half = Math.min(anchor.getWidth(), anchor.getHeight()) / 2f;
+        float rad = half;
+        if (anchor.getBackground() instanceof Overlay.GlassBg) {
+            int own = ((Overlay.GlassBg) anchor.getBackground()).radius;
+            if (own >= 0) rad = Math.min(own, half);
+        } else if (half > 48f * page.getResources().getDisplayMetrics().density) {
+            rad = 34f * page.getResources().getDisplayMetrics().density;   // big square tiles and the block
+        }
+        startRad = rad;
+        try {
+            Bitmap pic = Bitmap.createBitmap(anchor.getWidth(), anchor.getHeight(), Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(pic);
+            anchor.draw(cv);
+            if (caption != null && caption.getVisibility() == View.VISIBLE) {
+                cv.translate(caption.getLeft() - anchor.getLeft(), caption.getTop() - anchor.getTop());
+                caption.draw(cv);
+            }
+            tileShot = new BitmapDrawable(page.getResources(), pic);
+            tileShot.setFilterBitmap(true);
+        } catch (Throwable t) { tileShot = null; }   // hardware artwork cannot be drawn in software: skip the picture
     }
 
     void open() {
@@ -81,6 +106,7 @@ final class Grow {
             @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), curRad); }
         });
         if (ghost != null) card.setBackground(ghost);
+        if (tileShot != null) card.getOverlay().add(tileShot);
     }
 
     private static float mix(float a, float b, float k) { return a + (b - a) * k; }
@@ -97,26 +123,31 @@ final class Grow {
         // travel by the centre, so the shape flows toward its place while it is still swelling
         float x = mix(fl + fw / 2f, (l + r) / 2f, pos) - w / 2f, y = mix(ft + fh / 2f, (t + b) / 2f, pos) - h / 2f;
         card.setLeftTopRightBottom(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h));
-        curRad = mix(Math.min(w, h) / 2f, radius, clamp(v) * clamp(v));   // stays blob-round while it forms
-        float light = clamp(v / 0.85f);
-        if (ghost != null) {
-            ghost.setColor(mixColor(0x80FFFFFF, 0x00FFFFFF, light));
+        curRad = mix(startRad, radius, clamp(v));   // the tile's corners turn into the menu's corners: never a circle
+        float light = clamp(v / 0.4f);
+        if (ghost != null) {   // floating pills: a dark pane that melts away once they are out
+            ghost.setColor(mixColor(0xC0262628, 0x00262628, clamp((v - 0.35f) / 0.6f)));
             ghost.setCornerRadius(curRad);
             card.setClipToOutline(v < 0.95f);
         } else {
             Drawable bg = card.getBackground();
             if (bg instanceof Overlay.GlassBg) {
-                ((Overlay.GlassBg) bg).setFill(mixColor(0x80FFFFFF, fill, light));
+                ((Overlay.GlassBg) bg).setFill(mixColor(0x40FFFFFF, fill, light));
                 ((Overlay.GlassBg) bg).setRadius(Math.round(curRad));
             }
             card.setClipToOutline(true);
+        }
+        if (tileShot != null) {   // kept at its own size in the middle of the growing shape, so it never stretches
+            int tl = Math.round((w - fw) / 2f), tt = Math.round((h - fh) / 2f);
+            tileShot.setBounds(tl, tt, tl + Math.round(fw), tt + Math.round(fh));
+            tileShot.setAlpha(Math.round(255f * clamp(1f - v / 0.4f)));
         }
         card.invalidateOutline();
         float s = w / Math.max(1f, r - l);
         content.setPivotX(0f); content.setPivotY(0f);
         content.setScaleX(s); content.setScaleY(s);
-        content.setAlpha(clamp((v - 0.3f) / 0.65f));
-        card.setAlpha(clamp(v * 8f));
+        content.setAlpha(clamp((v - 0.12f) / 0.55f));
+        card.setAlpha(v > 0.001f ? 1f : 0f);
         float k = clamp(v);
         if (page.getBackground() != null) page.getBackground().setAlpha(Math.round(255f * k));
         for (View a : anchors) if (a != null) a.setAlpha(tileComesBack ? clamp((v - 0.35f) / 0.5f) : clamp(1f - v * 8f));

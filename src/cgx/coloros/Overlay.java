@@ -1170,6 +1170,7 @@ final class Overlay {
                         }
                         TileBtn qb = addTile(g, q[i], qx, qy, qd, false, c);
                         qb.solid = true;
+                        qb.bg.flat = true;   // circles inside the block are flat, like the reference
                         qb.onLong = new Runnable() { @Override public void run() { HoldMenu.openConn(CC.this, blockGroup); } };
                     }
                 } else if (kind == 2) {
@@ -2644,7 +2645,9 @@ final class Overlay {
 
         private void addDisc(int size, int left, int top, int gravity) {
             disc = new View(getContext());
-            disc.setBackground(new GlassBg(0x26FFFFFF, -1));
+            GlassBg db = new GlassBg(0x24FFFFFF, -1);
+            db.flat = true;
+            disc.setBackground(db);
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(size, size, gravity);
             p.leftMargin = left; p.topMargin = top;
             addView(disc, 0, p);
@@ -4008,7 +4011,7 @@ final class Overlay {
         final RectF rf = new RectF();
         int glowColor = 0xFFFFFFFF;
         float glowStrength = 0.3f, touch;
-        boolean rich;
+        boolean rich, flat;
 
         void setGlow(int color, float strength) {
             if (color != glowColor || strength != glowStrength) { glowColor = color; glowStrength = strength; invalidateSelf(); }
@@ -4034,10 +4037,10 @@ final class Overlay {
         void setRadius(int r) { if (r != radius) { radius = r; invalidateSelf(); } }
 
         @Override protected void onBoundsChange(Rect b) {
-            rim.setStrokeWidth(Math.min(3f, Math.max(1f, b.width() * 0.008f + 0.8f)));
-            rim.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                    Glow.level > 0 ? new int[]{0x78FFFFFF, 0x1CFFFFFF, 0x1CFFFFFF, 0x5CFFFFFF} : new int[]{0x40FFFFFF, 0x10FFFFFF, 0x10FFFFFF, 0x30FFFFFF},
-                    new float[]{0f, 0.28f, 0.72f, 1f}, Shader.TileMode.CLAMP));
+            rim.setStrokeWidth(2f);
+            rim.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
+                    new int[]{0x5AFFFFFF, 0x14FFFFFF, 0x10FFFFFF, 0x40FFFFFF},
+                    new float[]{0f, 0.3f, 0.7f, 1f}, Shader.TileMode.CLAMP));
         }
 
         @Override public void draw(Canvas c) {
@@ -4050,9 +4053,9 @@ final class Overlay {
                 Glow.shape(c, rf, rad, f);
                 float h = rim.getStrokeWidth() / 2f;
                 rf.set(b.left + h, b.top + h, b.right - h, b.bottom - h);
-                Glow.shape(c, rf, rad, rim);
+                if (!flat) Glow.shape(c, rf, rad, rim);
                 rf.set(b);
-                Glow.draw(c, rf, rad, glowColor, glowStrength + touch * 0.6f);
+                if (touch > 0.01f) Glow.draw(c, rf, rad, glowColor, touch * 0.6f);
             } catch (Throwable t) { /* skip */ }
         }
 

@@ -31,6 +31,7 @@ final class ConnCard extends FrameLayout {
         int dia = Math.round((wide ? 46 : 54) * d);
         FrameLayout disc = new FrameLayout(c);
         discBg = new Overlay.GlassBg(0x44FFFFFF, -1);
+        discBg.flat = true;
         disc.setBackground(discBg);
         iconV = new Icons.V(c, "layout-grid", Color.WHITE);
         int inner = Math.round(dia * 0.64f);
