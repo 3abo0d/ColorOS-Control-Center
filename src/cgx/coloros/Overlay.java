@@ -2950,7 +2950,7 @@ final class Overlay {
             @Override public void run() {
                 if (dragging || inPage) return;
                 longFired = true;
-                HoldMenu.buzz(this, android.os.VibrationEffect.EFFECT_CLICK);
+                HoldMenu.buzz(Slider.this, android.os.VibrationEffect.EFFECT_CLICK);
                 animate().cancel();
                 animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(160L).start();
                 showExpandedControl();
