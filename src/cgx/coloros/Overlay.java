@@ -158,6 +158,7 @@ final class Overlay {
 
     // ------------------------------------------------------------------ root overlay
     static final class CC extends FrameLayout {
+        private final android.view.ViewTreeObserver.OnPreDrawListener glassFollow = Liquid.follow();
         final ClassLoader cl;
         final Object interactor;
         final List<View> natives;
@@ -2155,12 +2156,14 @@ final class Overlay {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            getViewTreeObserver().addOnPreDrawListener(glassFollow);
             getViewTreeObserver().addOnPreDrawListener(keepHidden);
         }
 
         @Override protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
             try { getViewTreeObserver().removeOnPreDrawListener(keepHidden); } catch (Throwable ignore) { }
+            try { getViewTreeObserver().removeOnPreDrawListener(glassFollow); } catch (Throwable ignore) { }
             main.removeCallbacks(retryRun);
             Dlg.dismissAll();
             setListening(false);
@@ -2530,6 +2533,7 @@ final class Overlay {
             } catch (Throwable t) {
                 Hook.log("overlay build failed, restoring native panel: " + t);
                 try { getViewTreeObserver().removeOnPreDrawListener(keepHidden); } catch (Throwable ignore) { }
+            try { getViewTreeObserver().removeOnPreDrawListener(glassFollow); } catch (Throwable ignore) { }
                 restoreNativeVisibility();
                 removeAllViews();
             }
@@ -2747,7 +2751,7 @@ final class Overlay {
             int activeColor = 0xFF0A84FF;
             if (spec.contains("airplane") || spec.contains("flash") || spec.contains("torch")) activeColor = 0xFFFF9F0A;
             else if (spec.contains("dnd") || spec.contains("zen") || spec.contains("focus")) activeColor = 0xFFBF5AF2;
-            else if (spec.contains("battery") || spec.contains("saver")) activeColor = 0xFF30D158;
+            else if (spec.contains("battery") || spec.contains("saver")) activeColor = 0xFFFFCC00;
             else if (spec.contains("work") || spec.contains("profile")) activeColor = 0xFFBF5AF2;
             int chosenAccent = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("accent_override", 0);
             if (chosenAccent != 0) activeColor = chosenAccent;
@@ -4012,6 +4016,7 @@ final class Overlay {
         int glowColor = 0xFFFFFFFF;
         float glowStrength = 0.3f, touch;
         boolean rich, flat;
+        private final Liquid liquid = new Liquid();
 
         void setGlow(int color, float strength) {
             if (color != glowColor || strength != glowStrength) { glowColor = color; glowStrength = strength; invalidateSelf(); }
@@ -4050,8 +4055,13 @@ final class Overlay {
                 float rad = radius < 0 ? half : Math.min(radius, half);
                 rf.set(b);
                 int paint = fill, alpha = fill >>> 24;
-                if (!flat && (fill & 0xFFFFFF) == 0xFFFFFF && alpha > 0 && alpha <= 0x50)
-                    paint = alpha > 0x28 ? 0xC03A3A3C : 0xB82A2A2C;
+                boolean pane = !flat && (fill & 0xFFFFFF) == 0xFFFFFF && alpha > 0 && alpha <= 0x50;     // glass tile
+                boolean dark = !flat && alpha >= 0x60 && ((fill >> 16) & 255) < 0x45 && ((fill >> 8) & 255) < 0x45 && (fill & 255) < 0x45;   // menu card
+                if (pane) paint = alpha > 0x28 ? 0xC03A3A3C : 0xB82A2A2C;
+                if ((pane || dark) && liquid.draw(c, this, b, rad, dark ? 0.72f : 0.5f, (pane && alpha > 0x28 ? 0.05f : 0f) + touch * 0.1f)) {
+                    if (touch > 0.01f) Glow.draw(c, rf, rad, glowColor, touch * 0.6f);
+                    return;
+                }
                 f.setColor(paint);
                 Glow.shape(c, rf, rad, f);
                 float h = rim.getStrokeWidth() / 2f;

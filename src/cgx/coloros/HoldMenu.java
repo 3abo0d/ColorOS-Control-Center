@@ -650,7 +650,7 @@ final class HoldMenu extends FrameLayout {
                 }));
                 break;
             }
-        } else if (nm.equals("battery-charging")) {
+        } else if (nm.equals("battery-low")) {
             android.os.BatteryManager bm = (android.os.BatteryManager) c.getSystemService(Context.BATTERY_SERVICE);
             int pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
             col.addView(row("battery-charging", 0xFF30D158, "Battery " + pct + "%", ((android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE)).isPowerSaveMode() ? "Low power mode is on" : "Normal", null));

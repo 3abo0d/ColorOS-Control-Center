@@ -76,6 +76,12 @@ final class Icons {
                 for (int i = 0; i < 4; i++)
                     dots.addRoundRect(new RectF(3 + i * 5f, 15 - i * 3.3f, 6.4f + i * 5f, 20), 1.1f, 1.1f, Path.Direction.CW);
                 break;
+            case "battery-low": // lying battery with a little charge left
+                s.addRoundRect(new RectF(2.5f, 7.5f, 19.5f, 16.5f), 2.8f, 2.8f, Path.Direction.CW);
+                dots.addRoundRect(new RectF(5, 10, 9.5f, 14), 0.9f, 0.9f, Path.Direction.CW);
+                dots.addRoundRect(new RectF(21, 10, 22.8f, 14), 0.9f, 0.9f, Path.Direction.CW);
+                w = 1.7f;
+                break;
             case "music": // two beamed notes
                 dots.addCircle(7, 18, 3, Path.Direction.CW);
                 dots.addCircle(17, 16, 3, Path.Direction.CW);
@@ -171,7 +177,7 @@ final class Icons {
             case "plane": case "gauge": case "house": case "wallet": return 0xFFFF9F0A;
             case "arrow-up-down": case "radio": case "memory-stick": return 0xFF30D158;
             case "moon": return 0xFF7D7AFF;
-            case "flashlight": case "sun": case "battery-charging": return 0xFFFFD60A;
+            case "flashlight": case "sun": case "battery-charging": case "battery-low": return 0xFFFFD60A;
             case "rotate": case "vibrate": case "video": case "pin": return 0xFFFF453A;
             case "briefcase": return 0xFFBF5AF2;
             case "silent": return 0xFFFF9F0A;
@@ -196,7 +202,7 @@ final class Icons {
         else if (has(s, "bluetooth") || s.startsWith("bt ")) n = "bluetooth";
         else if (has(s, "airplane", "flight")) n = "plane";
         else if (has(s, "perform")) n = "gauge";
-        else if (has(s, "battery", "saver", "saving", "power")) n = "battery-charging";
+        else if (has(s, "battery", "saver", "saving", "power")) n = "battery-low";
         else if (has(s, "hotspot", "tether")) n = "radio";
         else if (has(s, "cell", "mobile", "data", "internet")) n = "arrow-up-down";
         else if (has(s, "dnd", "zen", "focus", "moon", "disturb")) n = "moon";
