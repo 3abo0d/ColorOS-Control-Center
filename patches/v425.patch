@@ -1,0 +1,169 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+index 7034451..f0c013f 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -4,5 +4,5 @@ android {
+     namespace = "cgx.coloros"
+     compileSdk = 34
+-    defaultConfig { applicationId = "cgx.coloros.cc"; minSdk = 29; targetSdk = 34; versionCode = 69; versionName = "4.24.0" }
++    defaultConfig { applicationId = "cgx.coloros.cc"; minSdk = 29; targetSdk = 34; versionCode = 70; versionName = "4.25.0" }
+     sourceSets { getByName("main") { manifest.srcFile("AndroidManifest.xml"); java.srcDirs("src"); assets.srcDirs("meta") } }
+     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+diff --git a/src/cgx/coloros/ConnCard.java b/src/cgx/coloros/ConnCard.java
+index e360cb3..5dd4662 100644
+--- a/src/cgx/coloros/ConnCard.java
++++ b/src/cgx/coloros/ConnCard.java
+@@ -21,4 +21,7 @@ final class ConnCard extends FrameLayout {
+ 
+     final boolean wideCard;
++    private final FrameLayout discView;
++    private final float corner;
++    private int fxKey = -1;
+ 
+     ConnCard(Context c, final ClassLoader cl, Object tile, boolean wide, int w, int h) {
+@@ -31,4 +34,6 @@ final class ConnCard extends FrameLayout {
+         int dia = Math.round((wide ? 46 : 54) * d);
+         FrameLayout disc = new FrameLayout(c);
++        discView = disc;
++        corner = (wide ? 100 : 34) * d;
+         discBg = new Overlay.GlassBg(0x44FFFFFF, -1);
+         discBg.flat = true;
+@@ -121,4 +126,11 @@ final class ConnCard extends FrameLayout {
+         } else sub.setText(secondary);
+         setAlpha(state == 0 ? 0.5f : 1f);
++        TileFx.pill(this, nm, active, corner);
++        TileFx.skin(discView, null, nm, active);
++        if (state != 0) {
++            int now = active ? 1 : 0;
++            if (fxKey >= 0 && fxKey != now) TileFx.play(this, discView, iconV, new Overlay.SpecIcon(spec + " " + label.toLowerCase(Locale.ROOT), Color.WHITE), nm, active);
++            fxKey = now;
++        }
+     }
+ }
+diff --git a/src/cgx/coloros/Icons.java b/src/cgx/coloros/Icons.java
+index 3012deb..cb38b80 100644
+--- a/src/cgx/coloros/Icons.java
++++ b/src/cgx/coloros/Icons.java
+@@ -139,5 +139,5 @@ final class Icons {
+         Path p = CACHE.get(name);
+         if (p != null) return p;
+-        p = custom(name);
++        p = "bell".equals(name) ? bellShape() : "silent".equals(name) ? silentShape(1f) : custom(name);
+         if (p != null) { CACHE.put(name, p); return p; }
+         String d = D.get(name);
+@@ -158,4 +158,58 @@ final class Icons {
+     }
+ 
++    private static Path bellShape() {
++        Path p = new Path();
++        p.moveTo(12f, 2.4f);
++        p.cubicTo(12.85f, 2.4f, 13.5f, 3.05f, 13.5f, 3.9f);
++        p.lineTo(13.5f, 4.4f);
++        p.cubicTo(16.4f, 5.1f, 18.3f, 7.6f, 18.3f, 10.7f);
++        p.lineTo(18.3f, 14.4f);
++        p.lineTo(20f, 16.7f);
++        p.cubicTo(20.5f, 17.45f, 20f, 18.4f, 19.1f, 18.4f);
++        p.lineTo(4.9f, 18.4f);
++        p.cubicTo(4f, 18.4f, 3.5f, 17.45f, 4f, 16.7f);
++        p.lineTo(5.7f, 14.4f);
++        p.lineTo(5.7f, 10.7f);
++        p.cubicTo(5.7f, 7.6f, 7.6f, 5.1f, 10.5f, 4.4f);
++        p.lineTo(10.5f, 3.9f);
++        p.cubicTo(10.5f, 3.05f, 11.15f, 2.4f, 12f, 2.4f);
++        p.close();
++        p.moveTo(9.5f, 19.6f);
++        p.lineTo(14.5f, 19.6f);
++        p.cubicTo(14.3f, 20.95f, 13.25f, 21.9f, 12f, 21.9f);
++        p.cubicTo(10.75f, 21.9f, 9.7f, 20.95f, 9.5f, 19.6f);
++        p.close();
++        return p;
++    }
++
++    private static Path bar(float k, float width) {
++        Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
++        s.setStyle(Paint.Style.STROKE); s.setStrokeCap(Paint.Cap.ROUND); s.setStrokeWidth(width);
++        Path line = new Path(), out = new Path();
++        line.moveTo(3.6f, 3f);
++        line.lineTo(3.6f + 16.8f * k, 3f + 18f * k);
++        s.getFillPath(line, out);
++        return out;
++    }
++
++    /** Solid bell struck through; k draws the slash from 0 to 1. */
++    private static Path silentShape(float k) {
++        Path p = bellShape();
++        if (k <= 0f) return p;
++        p.op(bar(k, 4.2f), Path.Op.DIFFERENCE);
++        p.op(bar(k, 1.8f), Path.Op.UNION);
++        return p;
++    }
++
++    static void silent(Canvas c, float cx, float cy, float size, int color, float k) {
++        PAINT.setStyle(Paint.Style.FILL);
++        PAINT.setColor(color);
++        c.save();
++        c.translate(cx - size / 2f, cy - size / 2f);
++        c.scale(size / 24f, size / 24f);
++        c.drawPath(silentShape(k), PAINT);
++        c.restore();
++    }
++
+     static void draw(Canvas c, String name, float cx, float cy, float size, int color) {
+         try {
+diff --git a/src/cgx/coloros/Overlay.java b/src/cgx/coloros/Overlay.java
+index 777171f..80b8a57 100644
+--- a/src/cgx/coloros/Overlay.java
++++ b/src/cgx/coloros/Overlay.java
+@@ -2647,4 +2647,5 @@ final class Overlay {
+         boolean wideMode;
+         View disc;
++        private int fxKey = -1;
+ 
+         private void addDisc(int size, int left, int top, int gravity) {
+@@ -2762,4 +2763,10 @@ final class Overlay {
+             final String key = spec + " " + lab;
+             String nm = Icons.nameFor(key);
++            int ringMode = 0;
++            if ("bell".equals(nm) || "vibrate".equals(nm) || "silent".equals(nm)) {   // the icon follows the real ringer mode
++                AudioManager am0 = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
++                ringMode = am0.getRingerMode();
++                nm = ringMode == AudioManager.RINGER_MODE_NORMAL ? "bell" : ringMode == AudioManager.RINGER_MODE_VIBRATE ? "vibrate" : "silent";
++            }
+             int typeColor = nm == null ? 0xFF0A84FF : Icons.colorFor(nm);
+             if (chosenAccent != 0) typeColor = chosenAccent;
+@@ -2768,11 +2775,14 @@ final class Overlay {
+             final int iconColor;
+             if (rot && wideMode) { bg.setFill(0x22FFFFFF); iconColor = active ? Color.WHITE : 0xFF0A84FF; }   // text stays readable: never a white slab
+-            else if (((rot && !active) || silent) && !wideMode) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked / silent = white tile, red icon
++            else if (rot && !active && !wideMode) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked = white tile, red icon
+             else if (style == 1 || solid) {
+                 if (solid && (spec.contains("cell") || spec.contains("mobile") || spec.contains("sim") || spec.contains("data"))) activeColor = 0xFF30D158;
+                 bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
+-            else { bg.setFill(0x22FFFFFF); iconColor = (active && !rot) ? typeColor : 0xF2FFFFFF; }
++            else { bg.setFill(0x22FFFFFF);
++                boolean onSkin = "plane".equals(nm) || "flashlight".equals(nm) || "bell".equals(nm) || "moon".equals(nm) || "wifi".equals(nm) || "bluetooth".equals(nm);
++                iconColor = (active && !rot && !onSkin) ? typeColor : 0xF2FFFFFF; }
+             bg.setGlow(0xFFFFFFFF, active ? 0.45f : 0.3f);
+             Drawable dr = (rot && active) ? null : (SpecIcon.supports(key) ? new SpecIcon(key, iconColor) : null);
++            if (ringMode != 0 || "bell".equals(nm) || "silent".equals(nm)) dr = SpecIcon.named(nm, iconColor);
+             try {
+                 if (dr == null) {
+@@ -2797,4 +2807,18 @@ final class Overlay {
+             icon.setImageDrawable(dr);
+             if (dr instanceof SpecIcon) icon.clearColorFilter(); else icon.setColorFilter(iconColor, PorterDuff.Mode.SRC_IN);
++
++            // looks and motion: coloured glass while active, a one-shot animation when it changes
++            boolean lit = "bell".equals(nm) ? ringMode == AudioManager.RINGER_MODE_NORMAL : active;
++            if (!solid) {
++                TileFx.skin(this, disc, nm, lit);
++                if (wideMode && !rot) TileFx.pill(this, nm, active, getResources().getDisplayMetrics().density * 100f);
++            } else TileFx.skin(this, disc, "plane".equals(nm) || "flashlight".equals(nm) ? nm : null, lit);
++            if ("flashlight".equals(nm)) TileFx.torch(this, disc, active && !editMode);
++            int now = (active ? 1 : 0) + ringMode * 2;
++            if (state != 0) {
++                if (fxKey >= 0 && fxKey != now && !editMode && getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2) > 0)
++                    TileFx.play(this, disc, icon, dr, nm, lit);
++                fxKey = now;
++            }
+             if (labelView != null) {
+                 String title;
