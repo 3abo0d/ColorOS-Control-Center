@@ -34,7 +34,11 @@ final class StatusStrip extends View {
     @Override protected void onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow(); }
 
     void refresh() {
-        Context c = getContext();
+        final Context c = getContext();
+        Off.worker().post(() -> { load(c); postInvalidate(); });
+    }
+
+    private void load(Context c) {
         try {
             Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             if (b != null) {
@@ -58,7 +62,6 @@ final class StatusStrip extends View {
         try { alarm = ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).getNextAlarmClock() != null; } catch (Throwable ignore) { }
         try { ringer = ((AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).getRingerMode(); } catch (Throwable ignore) { }
         try { rotLock = Settings.System.getInt(c.getContentResolver(), "accelerometer_rotation", 1) == 0; } catch (Throwable ignore) { }
-        invalidate();
     }
 
     @Override protected void onDraw(Canvas c) {

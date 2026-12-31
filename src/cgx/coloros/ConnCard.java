@@ -108,6 +108,11 @@ final class ConnCard extends FrameLayout {
         String nm = Icons.nameFor(spec + " " + label.toLowerCase(Locale.ROOT));
         if (nm == null) nm = "layout-grid";
         boolean active = state == 2;
+        if ("plane".equals(nm)) {   // same source of truth as the main panel
+            active = android.provider.Settings.Global.getInt(getContext().getContentResolver(), android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+            state = active ? 2 : 1;
+            secondary = active ? "On" : "Off";
+        }
         iconV.setName(nm);
         iconV.setColor(Color.WHITE);
         discBg.setFill(active ? Icons.colorFor(nm) : 0x44FFFFFF);

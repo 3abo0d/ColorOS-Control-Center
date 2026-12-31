@@ -2248,6 +2248,7 @@ final class Overlay {
                     TorchTile.changed = () -> { main.removeCallbacks(refreshRun); main.postDelayed(refreshRun, 30); };
                     out.add(own);
                 }
+                Off.changed = () -> { main.removeCallbacks(refreshRun); main.postDelayed(refreshRun, 30); };
             }
             return out;
         }
@@ -2794,6 +2795,10 @@ final class Overlay {
             catch (Throwable t) { Hook.log("tile state read failed " + specOf(tile) + ": " + t.getClass().getSimpleName()); }
             boolean active = state == 2;
             String spec = specOf(tile);
+            if ("plane".equals(Icons.nameFor(spec))) {
+                active = android.provider.Settings.Global.getInt(getContext().getContentResolver(), android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+                state = active ? 2 : 1;
+            }
             int focus = 0;   // the live Do Not Disturb mode: the tile's own state can lag behind it
             if (HoldMenu.kind(tile) == 2) {
                 android.app.NotificationManager n0 = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
@@ -2912,15 +2917,7 @@ final class Overlay {
             }
         }
 
-        static int signalLevel(Context c) {
-            try {
-                android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);
-                int sub = android.telephony.SubscriptionManager.getDefaultDataSubscriptionId();
-                if (sub >= 0) tm = tm.createForSubscriptionId(sub);
-                android.telephony.SignalStrength s = tm.getSignalStrength();
-                return s == null ? 0 : s.getLevel();
-            } catch (Throwable t) { return 4; }
-        }
+        static int signalLevel(Context c) { return Off.signal(c); }
 
         static String displayFallbackLabel(String spec) {
             if (spec == null || spec.isEmpty()) return "Control";

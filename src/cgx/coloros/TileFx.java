@@ -103,6 +103,7 @@ final class TileFx extends Drawable {
     // ------------------------------------------------------------------ one-shot motion
 
     static void play(final View host, final View disc, final View iconView, final Drawable icon, final String name, final boolean on) {
+        if ("plane".equals(name)) Off.watch("airplane " + (on ? "on" : "off"));
         host.postDelayed(new Runnable() {
             int tries;
             @Override public void run() {
