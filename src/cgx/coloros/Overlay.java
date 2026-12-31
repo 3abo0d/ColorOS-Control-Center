@@ -72,6 +72,18 @@ final class Overlay {
     static final int REF_TILE_UNIT_DP = 72;
     static final int REF_TILE_GAP_DP = 14;
 
+    /** Same size on every screen: our views see it as 415 dp wide. */
+    static Context scaled(Context base) {
+        try {
+            android.util.DisplayMetrics dm = base.getResources().getDisplayMetrics();
+            android.view.ContextThemeWrapper w = new android.view.ContextThemeWrapper(base, base.getTheme());
+            android.content.res.Configuration o = new android.content.res.Configuration();
+            o.densityDpi = Math.round(Math.min(dm.widthPixels, dm.heightPixels) * 160f / 415f);
+            w.applyOverrideConfiguration(o);
+            return w;
+        } catch (Throwable t) { Hook.log("scale: " + t); return base; }
+    }
+
     static void attach(Object controller, View rootView, ClassLoader cl) {
         try {
             if (!(rootView instanceof ViewGroup)) return;
@@ -89,7 +101,7 @@ final class Overlay {
             if (interactor == null) { Hook.log("overlay: currentTilesInteractor is null"); return; }
             List<View> natives = new ArrayList<>();
             for (int i = 0; i < root.getChildCount(); i++) natives.add(root.getChildAt(i));
-            CC cc = new CC(root.getContext(), cl, interactor, natives);
+            CC cc = new CC(scaled(root.getContext()), cl, interactor, natives);
             cc.setTag(TAG_CC);
             root.addView(cc, new ViewGroup.LayoutParams(-1, -1));
             Hook.log("overlay attached over " + natives.size() + " native child(ren)");
@@ -136,6 +148,7 @@ final class Overlay {
     }
 
     static void tileCall(ClassLoader cl, Object tile, String name) {
+        if (tile instanceof TorchTile) { if ("click".equals(name)) ((TorchTile) tile).toggle(); return; }
         try {
             Class<?> qst = XposedHelpers.findClassIfExists("com.android.systemui.plugins.qs.QSTile", cl);
             Class<?> exp = XposedHelpers.findClassIfExists("com.android.systemui.animation.Expandable", cl);
@@ -146,6 +159,7 @@ final class Overlay {
 
     // ------------------------------------------------------------------ root overlay
     static final class CC extends FrameLayout {
+        private final android.view.ViewTreeObserver.OnPreDrawListener glassFollow = Liquid.follow();
         final ClassLoader cl;
         final Object interactor;
         final List<View> natives;
@@ -242,11 +256,12 @@ final class Overlay {
                 else if (closing) { closeMotion(1f); closing = false; }
             }
             setAlpha(nativeWasOpaque ? nativeAlpha : 1f);
-            // v4.3.0: the backdrop bitmap lives inside this view, so cancel the shade's own movement to keep it fixed on screen
+            // the backdrop must stay glued to the screen: undo every pull transform (shift, scale, tilt) on it
             BackdropBlur bd = backdrop;
             if (bd != null) {
-                if (bd.hasShot()) { bd.setTranslationX(-getTranslationX()); bd.setTranslationY(-getTranslationY()); }
-                if (prevNativeAlpha < 0.05f && nativeAlpha >= 0.05f) bd.refresh();
+                android.graphics.Matrix inv = new android.graphics.Matrix();
+                if (getMatrix().invert(inv)) bd.setAnimationMatrix(inv);
+                if (prevNativeAlpha < 0.05f && nativeAlpha >= 0.05f) bd.open();
             }
             prevNativeAlpha = nativeAlpha;
             if (getVisibility() != View.VISIBLE) setVisibility(View.VISIBLE);
@@ -726,8 +741,15 @@ final class Overlay {
         void closePage() {
             final View p = page;
             if (p == null) return;
-            blurBehind(null, false);
+            final Grow mg = p == mediaPage ? mediaGrow : null;
+            if (mg == null && !(p instanceof HoldMenu)) blurBehind(null, false);
             dropPage();
+            if (mg != null) {
+                mediaGrow = null; mediaPage = null;
+                p.setClickable(false);
+                mg.close(new Runnable() { @Override public void run() { removeView(p); } });
+                return;
+            }
             if (p instanceof SheetView) {
                 ((SheetView) p).animateOut(new Runnable() { @Override public void run() { removeView(p); } });
                 return;
@@ -748,15 +770,18 @@ final class Overlay {
         void blurBehind(View except, boolean on) {
             try {
                 if (android.os.Build.VERSION.SDK_INT < 31) return;
-                android.graphics.RenderEffect fx = null; // v4.4.0: a live full-screen blur here cost every frame
-                for (int i = 0; i < getChildCount(); i++) { View ch = getChildAt(i); if (ch != except && ch.getTag() == null) ch.setRenderEffect(fx); }
+                android.graphics.RenderEffect fx = on ? android.graphics.RenderEffect.createBlurEffect(8f * getResources().getDisplayMetrics().density, 8f * getResources().getDisplayMetrics().density, android.graphics.Shader.TileMode.CLAMP) : null;
+                for (int i = 0; i < getChildCount(); i++) { View ch = getChildAt(i); if (ch != except && (!on || ch.getTag() == null)) ch.setRenderEffect(fx); }
             } catch (Throwable ignore) { }
         }
+
+        Grow mediaGrow;
+        View mediaPage;
 
         void showPage(final View v) {
             if ((v instanceof HoldMenu || v instanceof SheetView || "media".equals(v.getTag())) && page == null && snap == null && Motion.snap) {
                 if (capturing) return;
-                captureThen(new Runnable() { @Override public void run() { showPageNow(v); } });
+                showPageNow(v);
             } else showPageNow(v);
         }
 
@@ -766,14 +791,28 @@ final class Overlay {
             replacing = false;
             page = v;
             addView(v, new FrameLayout.LayoutParams(-1, -1));
-            blurBehind(v, true);
             float px = lastTx, py = lastTy;
             if (v instanceof HoldMenu) { px = ((HoldMenu) v).originX(); py = ((HoldMenu) v).originY(); }
             pageOx = px; pageOy = py;
+            float[] from = tileRectAt(px, py);
             if (bgT < 0.02f) { bgPx = px; bgPy = py; }
             zoomBg(true);
+            if (v instanceof HoldMenu && ((HoldMenu) v).anchor != null && animLevel() > 0 && Motion.fly) {
+                ((HoldMenu) v).from = new float[4];
+                ((HoldMenu) v).animateIn();
+                return;
+            }
+            if ("media".equals(v.getTag()) && animLevel() > 0 && media != null && media.getWidth() > 0 && ((ViewGroup) v).getChildAt(0) instanceof CardShell) {
+                CardShell shell = (CardShell) ((ViewGroup) v).getChildAt(0);
+                mediaPage = v;
+                mediaGrow = new Grow(this, v, shell, shell.content, media, null, 34 * getResources().getDisplayMetrics().density, 0xD01C1C1E, 8f, false);
+                mediaGrow.open();
+                return;
+            }
+            blurBehind(v, true);
             if (v instanceof SheetView) { ((SheetView) v).setOrigin(px, py); ((SheetView) v).animateIn(); return; }
-            if (v instanceof HoldMenu) { ((HoldMenu) v).animateIn(); return; }
+            if (v instanceof HoldMenu) { if (animLevel() > 0) ((HoldMenu) v).from = from; ((HoldMenu) v).animateIn(); return; }
+            if (animLevel() > 0 && Motion.fly && from != null && Motion.morphPage(v, from)) return;
             if (animLevel() > 0 && Motion.fly) { Motion.flyIn(v, px >= 0f ? px : getWidth() / 2f, py >= 0f ? py : getHeight() / 2f); return; }
             if (animLevel() > 0) {
                 v.setAlpha(0f); v.setScaleX(0.92f); v.setScaleY(0.92f);
@@ -782,6 +821,32 @@ final class Overlay {
                 fade.start();
                 v.animate().scaleX(1f).scaleY(1f).setDuration(animLevel() == 2 ? 600L : 320L)
                         .setInterpolator(new Spring(0.55f, 12f)).start();
+            }
+        }
+
+        /** Window rect {x, y, w, h} of the largest tile under (px, py), or null when the touch was not on a tile. */
+        float[] tileRectAt(float px, float py) {
+            if (pager == null || px < 0f || py < 0f) return null;
+            int[] o = new int[2];
+            getLocationInWindow(o);
+            float[] best = new float[]{0f, 0f, 0f, 0f};
+            findTile(pager, o[0] + px, o[1] + py, best);
+            return best[2] > 0f ? best : null;
+        }
+
+        private void findTile(View v, float x, float y, float[] best) {
+            if (v.getVisibility() != View.VISIBLE) return;
+            int w = v.getWidth(), h = v.getHeight();
+            Drawable bg = v.getBackground();
+            boolean tile = bg instanceof GlassBg || bg instanceof android.graphics.drawable.LayerDrawable || v instanceof TileBtn || v instanceof Slider;
+            if (tile && w > 0 && h > 0 && w < getWidth() * 0.95f && h < getHeight() * 0.45f && (float) w * h > best[2] * best[3]) {
+                int[] l = new int[2];
+                v.getLocationInWindow(l);
+                if (x >= l[0] && x <= l[0] + w && y >= l[1] && y <= l[1] + h) { best[0] = l[0]; best[1] = l[1]; best[2] = w; best[3] = h; }
+            }
+            if (v instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) findTile(g.getChildAt(i), x, y, best);
             }
         }
 
@@ -908,7 +973,8 @@ final class Overlay {
 
         int[] sizeOf(String key) {
             switch (key) {
-                case "w:block": case "w:media": return new int[]{2, 2};
+                case "w:block": return new int[]{2, 2};
+                case "w:media": return new int[]{layoutPrefs().getString("tile_size_v2", "").contains("w:media:4x2") ? 4 : 2, 2};
                 case "w:bright": case "w:volume": return new int[]{1, 2};
                 default: break;
             }
@@ -1044,7 +1110,10 @@ final class Overlay {
             P.keys.clear(); P.kinds.clear(); P.tiles.clear(); P.pos.clear();
             if (widgets) {
                 String[] wk = {"w:block", "w:media", "w:bright", "w:volume"};
-                for (int i = 0; i < 4; i++) { P.keys.add(wk[i]); P.kinds.add(i + 1); P.tiles.add(null); }
+                for (int i = 0; i < 4; i++) {
+                    if (i == 0 && layoutPrefs().getInt("block_off", 0) == 1) continue;
+                    P.keys.add(wk[i]); P.kinds.add(i + 1); P.tiles.add(null);
+                }
             }
             for (Object t : poolPage) { P.keys.add(specOf(t)); P.kinds.add(0); P.tiles.add(t); }
             for (String pkg : appPkgs()) if (pageOf("app:" + pkg) == (P == pd[1] ? 1 : 0)) { P.keys.add("app:" + pkg); P.kinds.add(5); P.tiles.add(null); }
@@ -1088,12 +1157,12 @@ final class Overlay {
                         if (q[i] == null) continue;
                         int qd, qx, qy;
                         if (i < 3) {   // airplane, quick share, and the big Wi-Fi circle (bottom-left)
-                            qd = Math.round(halfMin * (i == 2 ? 0.84f : 0.70f));
+                            qd = Math.round(halfMin * 0.74f);
                             int[] cx = {0, hw, 0}, cy = {0, 0, hh};
                             qx = cx[i] + (hw - qd) / 2; qy = cy[i] + (hh - qd) / 2;
                         } else {       // centered 2x2 mini cluster in the bottom-right quarter
-                            qd = Math.round(halfMin * 0.42f);
-                            int clusterGap = Math.round(halfMin * 0.08f);
+                            qd = Math.round(halfMin * 0.36f);
+                            int clusterGap = Math.round(halfMin * 0.07f);
                             int groupW = 2 * qd + clusterGap;
                             int offsetX = Math.max(0, (hw - groupW) / 2);
                             int offsetY = Math.max(0, (hh - groupW) / 2);
@@ -1102,6 +1171,8 @@ final class Overlay {
                             qy = hh + offsetY + (k / 2) * (qd + clusterGap);
                         }
                         TileBtn qb = addTile(g, q[i], qx, qy, qd, false, c);
+                        qb.solid = true;
+                        qb.bg.flat = true;   // circles inside the block are flat, like the reference
                         qb.onLong = new Runnable() { @Override public void run() { HoldMenu.openConn(CC.this, blockGroup); } };
                     }
                 } else if (kind == 2) {
@@ -1118,6 +1189,17 @@ final class Overlay {
                     g.addView(vol, new FrameLayout.LayoutParams(-1, -1));
                 }
                 if (editing) setupWidgetEdit(P, g, idx);
+                if (editing && (kind == 1 || kind == 2)) {
+                    final int at0 = idx, wide = wTile > hTile * 3 / 2 ? 2 : 4;
+                    TextView badge = new TextView(c);
+                    badge.setText(kind == 1 ? "\u2212" : "\u2194"); badge.setTextColor(Color.WHITE); badge.setTextSize(16);
+                    badge.setGravity(Gravity.CENTER);
+                    badge.setBackground(new GlassBg(0x99000000, -1));
+                    badge.setContentDescription(kind == 1 ? "Remove connectivity block" : "Resize music player");
+                    if (kind == 1) badge.setOnClickListener(v -> { layoutPrefs().edit().putInt("block_off", 1).apply(); build(getWidth()); });
+                    else badge.setOnClickListener(v -> applySize(P, at0, wide, 2));
+                    grid.addView(badge, lp(kind == 1 ? tx - dp(c, 4) : tx + wTile - dp(c, 24), kind == 1 ? ty - dp(c, 4) : ty + hTile - dp(c, 24), dp(c, 28), dp(c, 28)));
+                }
             }
             if (editing) {
                 boolean plusDone = false;
@@ -1149,6 +1231,7 @@ final class Overlay {
                 @Override public void onClick(View v) {
                     savePos(freezeLayout(P));
                     removePos(spec);
+                    if (layoutPrefs().getInt("block_off", 0) == 1) layoutPrefs().edit().putString("block_gone", layoutPrefs().getString("block_gone", "") + "|" + spec).apply();
                     java.util.Set<String> vs = visibleSpecs(readTiles());
                     vs.remove(spec);
                     saveVisible(vs);
@@ -1743,8 +1826,6 @@ final class Overlay {
                 items.add(() -> Ui.segmented(c, "Contour glow", new String[]{"Off", "Soft", "Bright"}, pf.getInt("glow_level", 2), i -> { pf.edit().putInt("glow_level", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Connectivity block glass", new String[]{"Light", "Normal", "Strong"}, pf.getInt("block_glass", 1), i -> { pf.edit().putInt("block_glass", i).apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Blur quality (Fast = smoothest)", new String[]{"Fast", "Quality"}, pf.getInt("blur_quality", 0), i -> { pf.edit().putInt("blur_quality", i).apply(); HoldMenu.load(pf); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Live background blur (costs some FPS)", new String[]{"Off", "On"}, pf.getInt("real_blur", 0), i -> { pf.edit().putInt("real_blur", i).apply(); if (getWidth() > 0) build(getWidth()); }));
-                items.add(() -> Ui.segmented(c, "Live blur returns after paging", new String[]{"Fast", "Normal", "1 sec"}, pf.getInt("blur_delay", 1), i -> { pf.edit().putInt("blur_delay", i).apply(); Glassify.loadDelay(pf); }));
 
                 items.add(() -> Ui.header(c, "Motion"));
                 items.add(() -> Ui.segmented(c, "Animation amount", new String[]{"Off", "Subtle", "Bouncy"}, pf.getInt("anim_level", 2), i -> pf.edit().putInt("anim_level", i).apply()));
@@ -1753,7 +1834,7 @@ final class Overlay {
                 items.add(() -> Ui.segmented(c, "Menus open", new String[]{"Slide up", "Fly from touch"}, pf.getInt("fly_open", 1), i -> { pf.edit().putInt("fly_open", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Page switch from the bar", new String[]{"Vertical", "Fly in"}, pf.getInt("rail_fly", 1), i -> { pf.edit().putInt("rail_fly", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "iOS open animation", new String[]{"Off", "On"}, pf.getInt("open_anim", 1), i -> pf.edit().putInt("open_anim", i).apply()));
-                items.add(() -> Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom", 7), i -> { pf.edit().putInt("bg_zoom", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.seek(c, "Background zoom (%)", 0, 15, pf.getInt("bg_zoom_v2", 0), i -> { pf.edit().putInt("bg_zoom_v2", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Glass glint", new String[]{"Off", "On"}, pf.getInt("glint", 1), i -> { pf.edit().putInt("glint", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Tilt on page switch", new String[]{"Off", "On"}, pf.getInt("tilt_page", 1), i -> { pf.edit().putInt("tilt_page", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.seek(c, "Tilt angle (\u00b0)", 0, 25, pf.getInt("tilt_deg", Tilt.DEFAULT_DEG), i -> { pf.edit().putInt("tilt_deg", i).apply(); HoldMenu.load(pf); Tilt.preview(colRef); }));
@@ -1763,6 +1844,7 @@ final class Overlay {
                 items.add(() -> Ui.header(c, "Touch"));
                 items.add(() -> Ui.segmented(c, "Hold time", new String[]{"Fast", "Normal", "Slow"}, pf.getInt("hold_lvl", 1), i -> { pf.edit().putInt("hold_lvl", i).apply(); HoldMenu.load(pf); }));
                 items.add(() -> Ui.segmented(c, "Haptic feedback", new String[]{"Off", "On"}, pf.getInt("haptics", 1), i -> { pf.edit().putInt("haptics", i).apply(); HoldMenu.load(pf); }));
+                items.add(() -> Ui.segmented(c, "Connectivity block", new String[]{"Show", "Hide"}, pf.getInt("block_off", 0), i -> { pf.edit().putInt("block_off", i).remove("block_gone").apply(); if (getWidth() > 0) build(getWidth()); }));
                 items.add(() -> Ui.segmented(c, "Tap on connectivity block", new String[]{"Open menu", "Toggle tile"}, pf.getInt("block_tap", 0), i -> { pf.edit().putInt("block_tap", i).apply(); if (getWidth() > 0) build(getWidth()); }));
 
                 items.add(() -> Ui.header(c, "Layout"));
@@ -2075,12 +2157,14 @@ final class Overlay {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            getViewTreeObserver().addOnPreDrawListener(glassFollow);
             getViewTreeObserver().addOnPreDrawListener(keepHidden);
         }
 
         @Override protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
             try { getViewTreeObserver().removeOnPreDrawListener(keepHidden); } catch (Throwable ignore) { }
+            try { getViewTreeObserver().removeOnPreDrawListener(glassFollow); } catch (Throwable ignore) { }
             main.removeCallbacks(retryRun);
             Dlg.dismissAll();
             setListening(false);
@@ -2090,8 +2174,36 @@ final class Overlay {
             setTranslationX(0f); setTranslationY(0f); setScaleX(1f); setScaleY(1f); setRotation(0f); setRotationX(0f); setAlpha(1f);
         }
 
+        final Runnable onTop = new Runnable() {
+            @Override public void run() {
+                if (!isAttachedToWindow() || !isShown()) return;
+                bringToFront();
+            }
+        };
+
+        final Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (!isAttachedToWindow() || !isShown()) return;
+                try {
+                    if (!editing) {
+                        setListening(true);
+                        refreshAll();
+                        if (bright != null && !bright.dragging) bright.pull();
+                        if (vol != null && !vol.dragging) vol.pull();
+                        if (media != null && !media.polling) media.start();
+                        for (TileBtn t : btns.values()) t.invalidate();
+                    }
+                } catch (Throwable t) { Hook.log("live tick: " + t); }
+                main.postDelayed(this, 1000L);
+            }
+        };
+
         @Override public void onVisibilityAggregated(boolean visible) {
             super.onVisibilityAggregated(visible);
+            main.removeCallbacks(onTop);
+            main.removeCallbacks(tick);
+            if (visible) main.postDelayed(tick, 1000L);
+            if (visible) main.post(onTop);
             try {
                 if (visible) {
                     if (btns.isEmpty() && retries == 0) scheduleRetry();
@@ -2100,6 +2212,7 @@ final class Overlay {
                     if (bright != null) bright.pull();
                     if (vol != null) vol.pull();
                     if (media != null) media.start();
+                    if (backdrop != null) backdrop.open();
                     playOpen();
                 } else {
                     closePage();
@@ -2127,6 +2240,16 @@ final class Overlay {
                     out.add(t);
                 }
             } catch (Throwable t) { Hook.log("readTiles: " + t); }
+            if (!out.isEmpty()) {
+                boolean torch = false;
+                for (Object t : out) if (specOf(t).contains("flash") || specOf(t).contains("torch")) torch = true;
+                TorchTile own = torch ? null : TorchTile.get(getContext());
+                if (own != null) {
+                    TorchTile.changed = () -> { main.removeCallbacks(refreshRun); main.postDelayed(refreshRun, 30); };
+                    out.add(own);
+                }
+                Off.changed = () -> { main.removeCallbacks(refreshRun); main.postDelayed(refreshRun, 30); };
+            }
             return out;
         }
 
@@ -2153,6 +2276,43 @@ final class Overlay {
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(w, h);
             p.leftMargin = x; p.topMargin = y; p.gravity = Gravity.TOP | Gravity.START;
             return p;
+        }
+
+        /** One-time switch to the reference layout. Everything stays editable afterwards. */
+        void applyRedesign(List<Object> all) {
+            StringBuilder pos = new StringBuilder("w:media:0:0|w:block:0:2|w:bright:2:2|w:volume:3:2");
+            StringBuilder size = new StringBuilder("w:media:4x2");
+            java.util.Set<Object> used = new java.util.HashSet<>();
+            java.util.Set<String> shown = visibleSpecs(all);
+            boolean filtered = layoutPrefs().contains(PREF_TILE_VISIBLE);
+            String[][] items = {
+                    {"0", "4", "2x1", "dnd", "zen", "disturb"}, {"2", "4", "2x1", "ringer", "mute", "ringmode"},
+                    {"0", "5", "2x2", "rotat", "orient"}, {"2", "5", "2x1", "batterysaver", "powersav", "battery"},
+                    {"2", "6", "1x1", "timer", "alarm", "clock"}, {"3", "6", "1x1", "cast", "mirror"},
+                    {"0", "7", "1x1", "flash", "torch"}, {"1", "7", "1x1", "qr", "scan"},
+                    {"2", "7", "1x1", "dark", "uinight"}};
+            for (String[] it : items) {
+                Object t = findTile(all, used, java.util.Arrays.copyOfRange(it, 3, it.length));
+                if (t == null) continue;
+                String spec = specOf(t).replace("|", "");
+                pos.append('|').append(spec).append(':').append(it[0]).append(':').append(it[1]);
+                if (!"1x1".equals(it[2])) size.append('|').append(spec).append(':').append(it[2]);
+                shown.add(specOf(t));
+            }
+            String apps = layoutPrefs().getString("app_tiles_v1", "");
+            try {
+                getContext().getPackageManager().getPackageInfo("com.oplus.camera", 0);
+                if (!apps.contains("com.oplus.camera")) apps = apps.isEmpty() ? "com.oplus.camera" : apps + "|com.oplus.camera";
+                pos.append("|app:com.oplus.camera:3:7");
+            } catch (Throwable ignore) { }
+            SharedPreferences.Editor ed = layoutPrefs().edit();
+            if (filtered) ed.putString(PREF_TILE_VISIBLE, String.join("|", shown));
+            ed.putString("tile_pos_v1", pos.toString()).putString("tile_size_v2", size.toString())
+                    .putString("app_tiles_v1", apps).remove("tile_page_v1").remove("conn_slots_v2")
+                    .remove("conn_order_v1").remove("block_gone").putInt("block_off", 0)
+                    .putInt("tile_unit_dp", 62).putInt("tile_gap_dp", 15)
+                    .putInt("tile_blur", 0).putInt("refraction", 0).putInt("bg_blur", 60)
+                    .putInt("mig_redesign", 1).commit();
         }
 
         void build(int w) {
@@ -2186,7 +2346,7 @@ final class Overlay {
                     layoutPrefs().edit().putInt("real_blur", 0).putInt("tile_blur", 0).putInt("blur_quality", 0).putInt("mig_snap", 1).apply();
                     HoldMenu.load(layoutPrefs());
                 }
-                Glow.realBlur = layoutPrefs().getInt("real_blur", 0) == 1;
+                Glow.realBlur = false;
                 Glow.refraction = layoutPrefs().getInt("refraction", 1);
                 Glassify.blur = layoutPrefs().getInt("tile_blur", 1) != 0;
                 HoldMenu.load(layoutPrefs());
@@ -2221,38 +2381,60 @@ final class Overlay {
                 grid.setOnTouchListener(bgTouch);
                 setClipChildren(false);
 
-                // header: date + settings button
+                // header: add/edit on the left (hold for settings), power menu on the right
                 int stripH = Math.round(28 * d);
                 final boolean strip = layoutPrefs().getInt("status_strip", 1) == 1;
-                int top = Math.round(26 * d) + (strip ? stripH : 0), headH = Math.round(48 * d);
-                TextView date = new TextView(c);
-                date.setText(new SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(new Date()));
-                date.setTextColor(Color.WHITE);
-                date.setTextSize(18);
-                date.setTypeface(Fonts.semi(getContext()));
-                date.setGravity(Gravity.CENTER_VERTICAL);
-                grid.addView(date, lp(M, top, layoutW / 2, headH));
-                int gb = Math.round(40 * d);
-                Glyph gear = new Glyph(c, Glyph.GEAR, Color.WHITE);
-                gear.setBackground(new GlassBg(0x16FFFFFF, -1));
-                gear.setPadding(gb / 4, gb / 4, gb / 4, gb / 4);
-                gear.setContentDescription("Control Center settings and tile editor");
-                gear.setOnClickListener(v -> showSettingsSheet());
-                grid.addView(gear, lp(layoutW - M - gb, top + (headH - gb) / 2, gb, gb));
-                Glyph edit = new Glyph(c, editing ? Glyph.CHECK : Glyph.EDIT, Color.WHITE);
-                edit.setBackground(new GlassBg(0x16FFFFFF, -1));
-                edit.setPadding(gb / 4, gb / 4, gb / 4, gb / 4);
-                edit.setContentDescription("Edit Control Center layout, tiles and colors");
-                edit.setOnClickListener(v -> { editing = !editing; closePage(); build(getWidth()); });
+                int top = Math.round(74 * d), headH = Math.round(48 * d);
+                int gb = Math.round(30 * d), side = Math.max(dp(c, 8), M - dp(c, 9));
+                Glyph edit = new Glyph(c, editing ? Glyph.CHECK : Glyph.PLUS, Color.WHITE);
+                edit.setBackground(new GlassBg(0x1CFFFFFF, -1));
+                edit.setPadding(gb / 5, gb / 5, gb / 5, gb / 5);
+                edit.setContentDescription("Edit Control Center, hold for settings");
+                edit.setOnClickListener(v -> { if (editing) { editing = false; closePage(); build(getWidth()); } else HoldMenu.openPlus(this, v); });
                 edit.setOnLongClickListener(v -> { showSettingsSheet(); return true; });
-                grid.addView(edit, lp(layoutW - M - 2 * gb - dp(c, 8), top + (headH - gb) / 2, gb, gb));
+                grid.addView(edit, lp(side, Math.round(18 * d), gb, gb));
+                Glyph power = new Glyph(c, Glyph.POWER, Color.WHITE);
+                power.setBackground(new GlassBg(0x1CFFFFFF, -1));
+                power.setPadding(gb / 5, gb / 5, gb / 5, gb / 5);
+                power.setContentDescription("Power menu");
+                power.setOnClickListener(v -> {
+                    try {
+                        Object wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
+                        XposedHelpers.callMethod(wm, "showGlobalActions");
+                    } catch (Throwable t) { Hook.log("power menu: " + t); }
+                });
+                grid.addView(power, lp(layoutW - side - gb, Math.round(18 * d), gb, gb));
 
-                int y0 = top + headH + Math.round(8 * d);
+                int y0 = top + headH;
                 int step = cell + G;
-                int rowH = cell + Math.round(24 * d);
+                int rowH = cell + G;
                 int baseY = y0;
                 gM = M; gBaseY = baseY; gStep = step; gRowH = rowH; gCell = cell; gGap = G;
                 int blockFill = new int[]{0x12FFFFFF, 0x20FFFFFF, 0x3CFFFFFF}[Math.max(0, Math.min(2, layoutPrefs().getInt("block_glass", 1)))];
+
+                if (layoutPrefs().getInt("mig_torch", 0) == 0) {   // put the flashlight on the panel once
+                    SharedPreferences.Editor ed = layoutPrefs().edit().putInt("mig_torch", 1);
+                    if (layoutPrefs().contains(PREF_TILE_VISIBLE)) {
+                        java.util.Set<String> v = visibleSpecs(allTiles);
+                        for (Object t : allTiles) if (specOf(t).contains("flash") || specOf(t).contains("torch")) v.add(specOf(t));
+                        ed.putString(PREF_TILE_VISIBLE, String.join("|", v));
+                    }
+                    ed.commit();
+                    build(w);
+                    return;
+                }
+
+                if (layoutPrefs().getInt("mig_redesign", 0) == 0) {
+                    applyRedesign(allTiles);
+                    build(w);
+                    return;
+                }
+
+                if (layoutPrefs().getInt("mig_scale", 0) == 0) {
+                    layoutPrefs().edit().putInt("tile_unit_dp", 60).putInt("tile_gap_dp", 15).putInt("mig_scale", 1).commit();
+                    build(w);
+                    return;
+                }
 
                 String[] cs = layoutPrefs().getString("conn_slots_v2", "").split("\\|", -1);
                 String[][] defaults = {{"airplane", "flight"}, {"quickshare", "quick_share", "share"}, {"wifi", "wlan"}, {"cell", "mobile", "sim", "data"}, {"bt", "bluetooth"}, {"hotspot", "tether"}, {"vpn", "nfc", "location"}};
@@ -2268,6 +2450,11 @@ final class Overlay {
                 for (Object o : q) if (o != null) connTiles.add(o);
                 for (String k : new String[]{"hotspot", "tether", "nfc", "location"})
                     for (Object o : allTiles) if (specOf(o).contains(k) && !connTiles.contains(o)) { connTiles.add(o); break; }
+
+                if (layoutPrefs().getInt("block_off", 0) == 1) {
+                    String gone = "|" + layoutPrefs().getString("block_gone", "") + "|";
+                    for (Object o : connTiles) if (!pool.contains(o) && !gone.contains("|" + specOf(o) + "|")) pool.add(o);
+                }
 
                 if (!customOrder) {
                     List<Object> first = new ArrayList<>();
@@ -2322,7 +2509,9 @@ final class Overlay {
                 pg2.addPage(sv);
                 pg2.addPage(musicPage);
                 pg2.addPage(connPage);
-                pg2.addPage(msv);
+                final boolean home = editing || !pool1.isEmpty();
+                if (home) pg2.addPage(msv);
+                else curPageIdx = Math.min(curPageIdx, 2);
                 pager = pg2;
                 applyBg();
                 pg2.locked = false;
@@ -2330,7 +2519,7 @@ final class Overlay {
                 addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
                 addView(pg2, new FrameLayout.LayoutParams(-1, -1));
 
-                final RailView rail = new RailView(c, pg2, new String[]{"heart", "music", "antenna", "house"});
+                final RailView rail = new RailView(c, pg2, home ? new String[]{"heart", "music", "antenna", "house"} : new String[]{"heart", "music", "antenna"});
                 pg2.onPage = new Runnable() {
                     @Override public void run() {
                         rail.sync();
@@ -2342,7 +2531,7 @@ final class Overlay {
                 addView(rail, rlp);
                 if (strip) {
                     FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(layoutW - 2 * M, stripH, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-                    sp.topMargin = Math.round(20 * d);
+                    sp.topMargin = Math.round(81 * d);
                     addView(new StatusStrip(c), sp);
                 }
                 if (layoutPrefs().getInt("fps_meter", 0) == 1) {
@@ -2367,6 +2556,7 @@ final class Overlay {
             } catch (Throwable t) {
                 Hook.log("overlay build failed, restoring native panel: " + t);
                 try { getViewTreeObserver().removeOnPreDrawListener(keepHidden); } catch (Throwable ignore) { }
+            try { getViewTreeObserver().removeOnPreDrawListener(glassFollow); } catch (Throwable ignore) { }
                 restoreNativeVisibility();
                 removeAllViews();
             }
@@ -2402,7 +2592,7 @@ final class Overlay {
                     tv.setTextSize(14); tv.setTextColor(Color.WHITE); tv.setTypeface(Fonts.semi(c));
                     tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
                     tv.setSingleLine(false); tv.setMaxLines(2);
-                    grid.addView(tv, lp(lx, y, Math.max(dp(c, 20), wTile - (lx - x) - dp(c, 12)), dia));
+                    grid.addView(tv, lp(lx, y, Math.max(dp(c, 20), wTile - (lx - x) - dp(c, 5)), dia));
                 } else if (tall) {
                     int tpad = Math.round(dia * 0.23f);
                     tv.setTextSize(16); tv.setTextColor(Color.WHITE); tv.setTypeface(Fonts.semi(c));
@@ -2410,6 +2600,7 @@ final class Overlay {
                     tv.setGravity(Gravity.BOTTOM | Gravity.START);
                     grid.addView(tv, lp(x + tpad, y + hTile - dp(c, 62), wTile - 2 * tpad, dp(c, 50)));
                 } else {
+                    tv.setVisibility(View.GONE); // iOS: no captions under small circles
                     grid.addView(tv, lp(x - dp(c, 4), y + dia + dp(c, 3), dia + dp(c, 8), dp(c, 20)));
                 }
             }
@@ -2477,6 +2668,23 @@ final class Overlay {
         Runnable onLong;
         Runnable onTap;
         boolean wideMode;
+        View disc;
+        private int fxKey = -1;
+
+        private void addDisc(int size, int left, int top, int gravity) {
+            disc = new View(getContext());
+            GlassBg db = new GlassBg(0x33FFFFFF, -1);
+            db.flat = true;
+            disc.setBackground(db);
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(size, size, gravity);
+            p.leftMargin = left; p.topMargin = top;
+            addView(disc, 0, p);
+            FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Math.round(size * 0.56f), Math.round(size * 0.56f), gravity);
+            ip.leftMargin = left + Math.round(size * 0.22f);
+            ip.topMargin = gravity == (Gravity.TOP | Gravity.START) ? top + Math.round(size * 0.22f) : 0;
+            icon.setLayoutParams(ip);
+        }
+        boolean solid;
         boolean held;
         float downX, downY;
         final Runnable holdRun = new Runnable() { @Override public void run() { held = true; fireLong(); } };
@@ -2492,6 +2700,7 @@ final class Overlay {
             super(c);
             this.tile = tile;
             bg = new GlassBg(0x0EFFFFFF, -1);
+            bg.rich = true;
             setBackground(bg);
             Glassify.apply(this, -1f, true, false);
             icon = new ImageView(c);
@@ -2505,7 +2714,7 @@ final class Overlay {
                 @Override public boolean onTouch(View v, MotionEvent ev) {
                     try {
                         int m0 = ev.getActionMasked();
-                        if (m0 == MotionEvent.ACTION_DOWN) { held = false; downX = ev.getRawX(); downY = ev.getRawY(); removeCallbacks(holdRun); if (!editMode) postDelayed(holdRun, HoldMenu.holdMs); }
+                        if (m0 == MotionEvent.ACTION_DOWN) { held = false; downX = ev.getRawX(); downY = ev.getRawY(); removeCallbacks(holdRun); if (!editMode) postDelayed(holdRun, HoldMenu.kind(tile) != 0 ? 400L : HoldMenu.holdMs); }
                         else if (m0 == MotionEvent.ACTION_MOVE) { if (Math.abs(ev.getRawX() - downX) > 24 || Math.abs(ev.getRawY() - downY) > 24) removeCallbacks(holdRun); }
                         else if (m0 == MotionEvent.ACTION_UP || m0 == MotionEvent.ACTION_CANCEL) removeCallbacks(holdRun);
                         int lvl = v.getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2);
@@ -2513,17 +2722,18 @@ final class Overlay {
                         int m = ev.getActionMasked();
                         if (m == MotionEvent.ACTION_DOWN) {
                             v.animate().cancel();
-                            v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(130L)
+                            float to = v.getWidth() > v.getHeight() * 3 / 2 ? 1.05f : 0.93f;   // pills swell, round buttons dip
+                            v.animate().scaleX(to).scaleY(to).setDuration(130L)
                                     .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
                             bg.touchTo(1f);
-                        } else if (m == MotionEvent.ACTION_MOVE) { HoldMenu.tilt(v, ev, 9f);
+                        } else if (m == MotionEvent.ACTION_MOVE) { if (v.getWidth() <= v.getHeight() * 3 / 2) HoldMenu.tilt(v, ev, 9f);
                         } else if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) {
                             v.animate().scaleX(1f).scaleY(1f).setDuration(lvl == 2 ? 640L : 380L)
                                     .setInterpolator(new Spring(lvl == 2 ? 0.40f : 0.62f, 13.5f)).start();
                             bg.touchTo(0f);
                             HoldMenu.springBack(v);
                         }
-                        if (m == MotionEvent.ACTION_DOWN) HoldMenu.tilt(v, ev, 9f);
+                        if (m == MotionEvent.ACTION_DOWN && v.getWidth() <= v.getHeight() * 3 / 2) HoldMenu.tilt(v, ev, 9f);
                     } catch (Throwable ignore) { }
                     return false;
                 }
@@ -2533,6 +2743,7 @@ final class Overlay {
                     if (editMode) return;
                     if (held) { held = false; return; }
                     if (onTap != null) { onTap.run(); return; }
+                    if (HoldMenu.kind(tile) != 0) { removeCallbacks(holdRun); cycle(HoldMenu.kind(tile)); return; }
                     tileCall(cl, tile, "click");
                 }
             });
@@ -2543,23 +2754,39 @@ final class Overlay {
         }
 
 
+        /** Ringer: Sound, Vibrate, Mute. Focus: Off, Priority, Alarms, Total silence. */
+        void cycle(int kind) {
+            try {
+                HoldMenu.performHaptic(this);
+                if (kind == 1) {
+                    AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+                    int m = am.getRingerMode();
+                    am.setRingerMode(m == AudioManager.RINGER_MODE_NORMAL ? AudioManager.RINGER_MODE_VIBRATE
+                            : m == AudioManager.RINGER_MODE_VIBRATE ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL);
+                } else {
+                    android.app.NotificationManager nm = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+                    int f = nm.getCurrentInterruptionFilter();
+                    nm.setInterruptionFilter(f == android.app.NotificationManager.INTERRUPTION_FILTER_ALL ? android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                            : f == android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY ? android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS
+                            : f == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS ? android.app.NotificationManager.INTERRUPTION_FILTER_NONE
+                            : android.app.NotificationManager.INTERRUPTION_FILTER_ALL);
+                }
+                for (long wait : new long[]{80L, 450L}) postDelayed(() -> {
+                    try { Object st = XposedHelpers.callMethod(tile, "getState"); if (st != null) apply(st); } catch (Throwable ignore) { }
+                }, wait);
+            } catch (Throwable t) { Hook.log("cycle: " + t); tileCall(getContext().getClassLoader(), tile, "click"); }
+        }
+
         void setTall(int dia) {
             wideMode = true;
-            int pad = Math.round(dia * 0.23f);
-            FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) icon.getLayoutParams();
-            ip.gravity = Gravity.TOP | Gravity.START;
-            ip.leftMargin = pad; ip.topMargin = pad / 2;
-            icon.setLayoutParams(ip);
+            int m = Math.round(dia * 0.2f);
+            addDisc(Math.round(dia * 0.7f), m, m, Gravity.TOP | Gravity.START);
             bg.setRadius(Math.round(34 * getContext().getResources().getDisplayMetrics().density));
         }
 
         void setWide(int dia) {
             wideMode = true;
-            int pad = Math.round(dia * 0.23f);
-            FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) icon.getLayoutParams();
-            ip.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-            ip.leftMargin = pad;
-            icon.setLayoutParams(ip);
+            addDisc(Math.round(dia * 0.74f), Math.round(dia * 0.13f), 0, Gravity.START | Gravity.CENTER_VERTICAL);
         }
 
         void apply(Object st) {
@@ -2568,10 +2795,20 @@ final class Overlay {
             catch (Throwable t) { Hook.log("tile state read failed " + specOf(tile) + ": " + t.getClass().getSimpleName()); }
             boolean active = state == 2;
             String spec = specOf(tile);
+            if ("plane".equals(Icons.nameFor(spec))) {
+                active = android.provider.Settings.Global.getInt(getContext().getContentResolver(), android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+                state = active ? 2 : 1;
+            }
+            int focus = 0;   // the live Do Not Disturb mode: the tile's own state can lag behind it
+            if (HoldMenu.kind(tile) == 2) {
+                android.app.NotificationManager n0 = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+                focus = n0.getCurrentInterruptionFilter();
+                active = focus > android.app.NotificationManager.INTERRUPTION_FILTER_ALL;
+            }
             int activeColor = 0xFF0A84FF;
             if (spec.contains("airplane") || spec.contains("flash") || spec.contains("torch")) activeColor = 0xFFFF9F0A;
             else if (spec.contains("dnd") || spec.contains("zen") || spec.contains("focus")) activeColor = 0xFFBF5AF2;
-            else if (spec.contains("battery") || spec.contains("saver")) activeColor = 0xFF30D158;
+            else if (spec.contains("battery") || spec.contains("saver")) activeColor = 0xFFFFCC00;
             else if (spec.contains("work") || spec.contains("profile")) activeColor = 0xFFBF5AF2;
             int chosenAccent = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("accent_override", 0);
             if (chosenAccent != 0) activeColor = chosenAccent;
@@ -2581,16 +2818,28 @@ final class Overlay {
             try { Object l0 = XposedHelpers.getObjectField(st, "label"); if (l0 != null) lab = String.valueOf(l0).toLowerCase(Locale.ROOT); } catch (Throwable ignore) { }
             final String key = spec + " " + lab;
             String nm = Icons.nameFor(key);
+            int ringMode = 0;
+            if ("bell".equals(nm) || "vibrate".equals(nm) || "silent".equals(nm)) {   // the icon follows the real ringer mode
+                AudioManager am0 = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+                ringMode = am0.getRingerMode();
+                nm = ringMode == AudioManager.RINGER_MODE_NORMAL ? "bell" : ringMode == AudioManager.RINGER_MODE_VIBRATE ? "vibrate" : "silent";
+            }
             int typeColor = nm == null ? 0xFF0A84FF : Icons.colorFor(nm);
             if (chosenAccent != 0) typeColor = chosenAccent;
             int style = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("active_style", 0);
             final boolean rot = "rotate".equals(nm), silent = "silent".equals(nm);
             final int iconColor;
-            if ((rot && !active) || silent) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked / silent = white tile, red icon
-            else if (style == 1) { bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
-            else { bg.setFill(0x16FFFFFF); iconColor = (active && !rot) ? typeColor : 0xF2FFFFFF; }
+            if (rot && wideMode) { bg.setFill(0x22FFFFFF); iconColor = active ? Color.WHITE : 0xFF0A84FF; }   // text stays readable: never a white slab
+            else if (rot && !active && !wideMode) { bg.setFill(0xF2FFFFFF); iconColor = 0xFFFF453A; }   // iOS: locked = white tile, red icon
+            else if (style == 1 || solid) {
+                if (solid && (spec.contains("cell") || spec.contains("mobile") || spec.contains("sim") || spec.contains("data"))) activeColor = 0xFF30D158;
+                bg.setFill(active ? activeColor : 0x0EFFFFFF); iconColor = Color.WHITE; }
+            else { bg.setFill(0x22FFFFFF);
+                boolean onSkin = "plane".equals(nm) || "flashlight".equals(nm) || "bell".equals(nm) || "moon".equals(nm) || "wifi".equals(nm) || "bluetooth".equals(nm);
+                iconColor = (active && !rot && !onSkin) ? typeColor : 0xF2FFFFFF; }
             bg.setGlow(0xFFFFFFFF, active ? 0.45f : 0.3f);
             Drawable dr = (rot && active) ? null : (SpecIcon.supports(key) ? new SpecIcon(key, iconColor) : null);
+            if (ringMode != 0 || "bell".equals(nm) || "silent".equals(nm)) dr = SpecIcon.named(nm, iconColor);
             try {
                 if (dr == null) {
                 Object ic = XposedHelpers.getObjectField(st, "icon");
@@ -2610,21 +2859,47 @@ final class Overlay {
                 Hook.log("tile icon fallback " + spec + ": " + t.getClass().getSimpleName());
             }
             if (dr == null) dr = rot ? SpecIcon.named("rotate-on", iconColor) : (spec.contains("innerfake_device") ? SpecIcon.named("house", iconColor) : new SpecIcon(key, iconColor));
+            if ("arrow-up-down".equals(nm)) dr = new SignalIcon(iconColor, signalLevel(getContext()));
             icon.setImageDrawable(dr);
             if (dr instanceof SpecIcon) icon.clearColorFilter(); else icon.setColorFilter(iconColor, PorterDuff.Mode.SRC_IN);
+
+            // looks and motion: coloured glass while active, a one-shot animation when it changes
+            boolean lit = "bell".equals(nm) ? ringMode == AudioManager.RINGER_MODE_NORMAL : active;
+            if (!solid) {
+                TileFx.skin(this, disc, nm, lit);
+            } else TileFx.skin(this, disc, "plane".equals(nm) || "flashlight".equals(nm) ? nm : null, lit);
+            if ("flashlight".equals(nm)) TileFx.torch(this, disc, active && !editMode);
+            int now = (active ? 1 : 0) + ringMode * 2 + focus * 10;
+            if (state != 0) {
+                if (fxKey >= 0 && fxKey != now && !editMode && getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("anim_level", 2) > 0)
+                    TileFx.play(this, disc, icon, dr, nm, lit);
+                fxKey = now;
+            }
             if (labelView != null) {
                 String title;
                 try {
                     Object label = XposedHelpers.getObjectField(st, "label");
                     title = label == null ? displayFallbackLabel(spec) : String.valueOf(label);
                 } catch (Throwable t) { title = displayFallbackLabel(spec); }
-                if ("moon".equals(nm)) title = "Focus";
                 title = HoldMenu.fix(title);
+                if ("moon".equals(nm)) title = wideMode ? "Do Not\nDisturb" : "Do Not Disturb";
+                if (rot) title = "Rotation Lock";
+                final boolean ringer = "bell".equals(nm) || "vibrate".equals(nm) || silent;
+                if (ringer) title = "Ringer";
                 if (spec.contains("innerfake_device")) title = "Smart devices";
                 if (wideMode) {
                     String sub = "";
                     try { Object sl = XposedHelpers.getObjectField(st, "secondaryLabel"); if (sl != null) sub = String.valueOf(sl); } catch (Throwable ignore) { }
                     if (sub.isEmpty() && state != 0 && !spec.contains("innerfake")) sub = state == 2 ? "On" : "Off";
+                    if (ringer) {
+                        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+                        int m = am.getRingerMode();
+                        sub = m == AudioManager.RINGER_MODE_NORMAL ? "Sound" : m == AudioManager.RINGER_MODE_VIBRATE ? "Vibrate" : "Mute";
+                    }
+                    if (focus != 0) sub = focus == android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY ? "Priority"
+                            : focus == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS ? "Alarms" : focus == android.app.NotificationManager.INTERRUPTION_FILTER_NONE ? "Silence" : "Off";
+                    if (rot) { sub = ""; }
+                    if ("moon".equals(nm) && !active) sub = "";
                     if (sub.isEmpty()) labelView.setText(title);
                     else {
                         android.text.SpannableString ss = new android.text.SpannableString(title + "\n" + sub);
@@ -2633,8 +2908,16 @@ final class Overlay {
                         labelView.setText(ss);
                     }
                 } else labelView.setText(title);
+                if (wideMode && title.length() >= 11 && !rot && !"moon".equals(nm)) {
+                    labelView.setText(title);   // long names get the room of both lines, no state line
+                    android.text.SpannableString fit = new android.text.SpannableString(labelView.getText());
+                    fit.setSpan(new android.text.style.RelativeSizeSpan(0.78f), 0, title.length(), 0);
+                    labelView.setText(fit);
+                }
             }
         }
+
+        static int signalLevel(Context c) { return Off.signal(c); }
 
         static String displayFallbackLabel(String spec) {
             if (spec == null || spec.isEmpty()) return "Control";
@@ -2681,7 +2964,7 @@ final class Overlay {
                 final Context c = getContext();
                 final float d = c.getResources().getDisplayMetrics().density;
                 final FrameLayout pg = new FrameLayout(c);
-                pg.setBackgroundColor(0x59000000);
+                pg.setBackgroundColor(0x66000000);
                 pg.setClickable(true);
                 pg.setOnClickListener(v -> host.closePage());
                 LinearLayout col = new LinearLayout(c);
@@ -2706,7 +2989,7 @@ final class Overlay {
                 try {
                     LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(-2, -2);
                     xp.topMargin = Math.round(22 * d);
-                    col.addView(ExpandedExtras.buttons(c), xp);
+                    col.addView(ExpandedExtras.buttons(c, isVol), xp);
                 } catch (Throwable t) { Hook.log("expanded extras: " + t); }
                 pg.addView(col, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
                 host.showPage(pg);
@@ -2747,7 +3030,7 @@ final class Overlay {
             @Override public void run() {
                 if (dragging || inPage) return;
                 longFired = true;
-                try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) { }
+                HoldMenu.buzz(Slider.this, android.os.VibrationEffect.EFFECT_CLICK);
                 animate().cancel();
                 animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(160L).start();
                 showExpandedControl();
@@ -2770,7 +3053,7 @@ final class Overlay {
                 setTranslationY(0f); setScaleX(1.04f); setScaleY(1.04f);
             }
             boolean atEdge = value <= 0f || value >= 1f;
-            if (atEdge && !edgeHit) { edgeHit = true; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); }
+            if (atEdge && !edgeHit) { edgeHit = true; HoldMenu.buzz(this, android.os.VibrationEffect.EFFECT_TICK); }
             else if (!atEdge) edgeHit = false;
             if (!inPage && anim > 0) ob.update();
             postInvalidateOnAnimation();
@@ -2854,6 +3137,81 @@ final class Overlay {
         }
     }
 
+    /** Thin seekable playback bar: elapsed, track with a soft glow, remaining. */
+    static final class PlayBar extends View {
+        private final Media m;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float d;
+        private float drag = -1f, x0, x1;
+
+        PlayBar(Context c, Media m) { super(c); this.m = m; d = c.getResources().getDisplayMetrics().density; }
+
+        private long duration() {
+            MediaMetadata md = m.mc == null ? null : m.mc.getMetadata();
+            return md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        }
+
+        private static String time(long ms) { long s = Math.max(0, ms) / 1000; return s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60; }
+
+        @Override protected void onDraw(Canvas c) {
+            long dur = duration(), at = 0;
+            PlaybackState ps = m.mc == null ? null : m.mc.getPlaybackState();
+            boolean playing = ps != null && ps.getState() == PlaybackState.STATE_PLAYING;
+            if (ps != null) {
+                at = ps.getPosition();
+                if (playing) at += (long) ((android.os.SystemClock.elapsedRealtime() - ps.getLastPositionUpdateTime()) * ps.getPlaybackSpeed());
+            }
+            at = Math.max(0, Math.min(dur, at));
+            float f = drag >= 0f ? drag : (dur > 0 ? (float) at / dur : 0f);
+            if (drag >= 0f) at = (long) (dur * f);
+            float cy = getHeight() / 2f, r = 2f * d;
+            p.setTextSize(9f * d);
+            p.setColor(0xB3FFFFFF);
+            String a = time(at), b = "-" + time(dur - at);
+            p.setTextAlign(Paint.Align.LEFT); c.drawText(a, 0, cy + 3f * d, p);
+            p.setTextAlign(Paint.Align.RIGHT); c.drawText(b, getWidth(), cy + 3f * d, p);
+            x0 = p.measureText(a) + 6f * d;
+            x1 = getWidth() - p.measureText(b) - 6f * d;
+            p.setColor(0x40FFFFFF); c.drawRoundRect(x0, cy - r, x1, cy + r, r, r, p);
+            float end = x0 + (x1 - x0) * f;
+            p.setColor(0x33FFFFFF); c.drawRoundRect(x0, cy - 2 * r, end, cy + 2 * r, 2 * r, 2 * r, p);
+            p.setColor(Color.WHITE); c.drawRoundRect(x0, cy - r, end, cy + r, r, r, p);
+            if (isShown()) postInvalidateDelayed(playing ? 500L : 1500L);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            long dur = duration();
+            if (dur <= 0 || x1 <= x0) return false;
+            int a = e.getActionMasked();
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            drag = Math.max(0f, Math.min(1f, (e.getX() - x0) / (x1 - x0)));
+            if (a == MotionEvent.ACTION_UP) m.mc.getTransportControls().seekTo((long) (dur * drag));
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) drag = -1f;
+            invalidate();
+            return true;
+        }
+    }
+
+    /** Four cellular bars; bars above the current signal level are dimmed. */
+    static final class SignalIcon extends Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int color, level;
+        SignalIcon(int color, int level) { this.color = color; this.level = level; }
+        @Override public void draw(Canvas c) {
+            float u = getBounds().width() / 24f, x = getBounds().left, y = getBounds().top;
+            for (int i = 0; i < 4; i++) {
+                p.setColor(color);
+                if (i >= level) p.setAlpha(80);
+                c.drawRoundRect(x + (3 + i * 5f) * u, y + (15 - i * 3.3f) * u, x + (6.4f + i * 5f) * u, y + 20 * u, 1.1f * u, 1.1f * u, p);
+            }
+        }
+        @Override public int getIntrinsicWidth() { return 96; }
+        @Override public int getIntrinsicHeight() { return 96; }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(ColorFilter cf) { p.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     static final class Media extends FrameLayout {
         final ImageView art;
         final TextView title, sub;
@@ -2873,12 +3231,12 @@ final class Overlay {
         TextView pTitle, pSub, pTime, pTimeEnd;
         Glyph pPlay;
         SeekBar pSeek;
-        boolean sessionQueryLogged = false;
+        boolean sessionQueryLogged = false, polling = false;
         final Handler handler = new Handler(Looper.getMainLooper());
         final Runnable sessionPoll = new Runnable() {
             @Override public void run() {
                 try { refresh(); } catch (Throwable t) { Hook.log("media poll: " + t); }
-                handler.postDelayed(this, pageOpen() ? 500L : 1800L);
+                handler.postDelayed(this, pageOpen() ? 500L : 1000L);
             }
         };
         final MediaController.Callback cb = new MediaController.Callback() {
@@ -2895,6 +3253,12 @@ final class Overlay {
             setFocusable(true);
             setContentDescription("Open expanded music player");
             setOnClickListener(v -> showExpandedPlayer());
+            setOnTouchListener((v, e) -> {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(120L).start();
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(220L).start();
+                return false;
+            });
             int pad = dp(c, 12), as = dp(c, 44);
             art = new ImageView(c);
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -2921,6 +3285,23 @@ final class Overlay {
             addView(prev, pos(w / 6 - gb / 2, by, gb, gb));
             addView(play, pos(w / 2 - gb / 2, by, gb, gb));
             addView(next, pos(w * 5 / 6 - gb / 2, by, gb, gb));
+            PlayBar bar = new PlayBar(c, this);
+            addView(bar, pos(pad, by - dp(c, 17), w - 2 * pad, dp(c, 16)));
+            if (w > h * 3 / 2) { // wide card: large art left, text and buttons right
+                int side = dp(c, 51), x = pad + side + dp(c, 12), rw = w - x - pad - dp(c, 26);
+                FrameLayout hold = new FrameLayout(c);
+                hold.setBackground(new GlassBg(0x26FFFFFF, rad));
+                hold.addView(new Icons.V(c, "music", 0xE6FFFFFF), new FrameLayout.LayoutParams(side / 2, side / 2, Gravity.CENTER));
+                addView(hold, 0, pos(pad, pad, side, side));
+                art.setLayoutParams(pos(pad, pad, side, side));
+                title.setLayoutParams(pos(x, pad + dp(c, 10), rw, dp(c, 20)));
+                sub.setLayoutParams(pos(x, pad + dp(c, 29), rw, dp(c, 16)));
+                Icons.V out = new Icons.V(c, "airplay", Color.WHITE);
+                addView(out, pos(w - pad - dp(c, 20), pad, dp(c, 20), dp(c, 20)));
+                bar.setVisibility(View.GONE);
+                prev.setLayoutParams(pos(w / 4 - gb / 2, by, gb, gb));
+                next.setLayoutParams(pos(w * 3 / 4 - gb / 2, by, gb, gb));
+            }
             prev.setOnClickListener(v -> transport("previous"));
             next.setOnClickListener(v -> transport("next"));
             play.setOnClickListener(v -> transport("toggle"));
@@ -2935,11 +3316,13 @@ final class Overlay {
 
         void start() {
             // Deferred: session lookup must never run inside tile build / visibility callbacks.
+            polling = true;
             handler.removeCallbacks(sessionPoll);
             handler.postDelayed(sessionPoll, 700L);
         }
 
         void stop() {
+            polling = false;
             handler.removeCallbacks(sessionPoll);
             if (mc != null) {
                 try { mc.unregisterCallback(cb); } catch (Throwable ignore) { }
@@ -3001,7 +3384,7 @@ final class Overlay {
                 if (TextUtils.isEmpty(t) && md != null) t = md.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
                 CharSequence a = md == null ? null : md.getText(MediaMetadata.METADATA_KEY_ARTIST);
                 String titleText = TextUtils.isEmpty(t) ? "Not Playing" : String.valueOf(t);
-                String artistText = a == null ? (mc == null ? "Tap to open music player" : mc.getPackageName()) : String.valueOf(a);
+                String artistText = a == null ? (mc == null ? "" : mc.getPackageName()) : String.valueOf(a);
                 title.setText(titleText);
                 sub.setText(artistText);
                 Bitmap bm = md == null ? null : md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
@@ -3106,9 +3489,18 @@ final class Overlay {
         }
 
         static void tintSeek(SeekBar s) {
-            s.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-            s.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x4DFFFFFF));
-            s.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+            float d = s.getResources().getDisplayMetrics().density;
+            android.graphics.drawable.GradientDrawable back = new android.graphics.drawable.GradientDrawable(), fill = new android.graphics.drawable.GradientDrawable();
+            back.setColor(0x40FFFFFF); back.setCornerRadius(3 * d);
+            fill.setColor(0xF2FFFFFF); fill.setCornerRadius(3 * d);
+            android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{back,
+                    new android.graphics.drawable.ClipDrawable(fill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)});
+            l.setId(0, android.R.id.background); l.setId(1, android.R.id.progress);
+            for (int i = 0; i < 2; i++) { l.setLayerHeight(i, Math.round(6 * d)); l.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL); }
+            s.setProgressDrawable(l);
+            s.setThumb(null);
+            s.setSplitTrack(false);
+            s.setPadding(0, 0, 0, 0);
         }
 
         View buildMusicPage(final CC host) {
@@ -3118,13 +3510,13 @@ final class Overlay {
                 final float d = c.getResources().getDisplayMetrics().density;
                 int hostW = host.getWidth() > 0 ? host.getWidth() : Math.round(360 * d);
                 final FrameLayout pg = new FrameLayout(c);
-                int cardW = hostW - Math.round(52 * d), pad = Math.round(18 * d);
-                final int sr = Math.round(40 * d);
+                int cardW = Math.round(hostW * 0.72f), pad = Math.round(20 * d);
+                final int sr = Math.round(34 * d);
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
                 final CardShell shell = new CardShell(c);
-                shell.setBackground(new GlassBg(0x30FFFFFF, sr));
+                shell.setBackground(new GlassBg(0xB81C1C1E, sr));
                 shell.setClipToOutline(true);
                 shell.setOutlineProvider(new ViewOutlineProvider() {
                     @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), sr); }
@@ -3143,7 +3535,7 @@ final class Overlay {
                 shell.addView(card, new FrameLayout.LayoutParams(-1, -2));
                 shell.content = card;
 
-                int artSize = cardW - 2 * pad;
+                int artSize = Math.round((cardW - 2 * pad) * 0.84f);
                 FrameLayout artBox = new FrameLayout(c);
                 artBox.setBackground(new GlassBg(0x0AFFFFFF, Math.round(24 * d)));
                 artBox.setClipToOutline(true);
@@ -3155,28 +3547,30 @@ final class Overlay {
                 expandedArt = new ImageView(c);
                 expandedArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 artBox.addView(expandedArt, new FrameLayout.LayoutParams(-1, -1));
-                card.addView(artBox, new LinearLayout.LayoutParams(artSize, artSize));
+                LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(artSize, artSize);
+                abp.gravity = Gravity.CENTER_HORIZONTAL;
+                card.addView(artBox, abp);
 
                 LinearLayout titleRow = new LinearLayout(c);
                 titleRow.setGravity(Gravity.CENTER_VERTICAL);
                 expandedTitle = new TextView(c);
-                expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(21); expandedTitle.setTypeface(Fonts.semi(c));
+                expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(16); expandedTitle.setTypeface(Fonts.semi(c));
                 expandedTitle.setSingleLine(true); expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
                 titleRow.addView(expandedTitle, new LinearLayout.LayoutParams(0, -2, 1f));
                 Icons.V more = new Icons.V(c, "more", 0xCCFFFFFF);
                 more.setOnClickListener(v -> openPlayerApp());
-                titleRow.addView(more, new LinearLayout.LayoutParams(Math.round(34 * d), Math.round(34 * d)));
-                LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(-1, Math.round(38 * d));
+                titleRow.addView(more, new LinearLayout.LayoutParams(Math.round(24 * d), Math.round(24 * d)));
+                LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(-1, Math.round(26 * d));
                 trp.topMargin = Math.round(14 * d);
                 card.addView(titleRow, trp);
                 expandedSub = new TextView(c);
                 expandedSub.setTextColor(0xB3FFFFFF); expandedSub.setTextSize(15); expandedSub.setTypeface(Fonts.regular(c));
                 expandedSub.setSingleLine(true); expandedSub.setEllipsize(TextUtils.TruncateAt.END);
-                card.addView(expandedSub, new LinearLayout.LayoutParams(-1, Math.round(22 * d)));
+                card.addView(expandedSub, new LinearLayout.LayoutParams(-1, -2));
 
                 expandedSeek = new SeekBar(c);
                 tintSeek(expandedSeek);
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Math.round(34 * d));
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Math.round(18 * d));
                 sp.topMargin = Math.round(8 * d);
                 card.addView(expandedSeek, sp);
                 LinearLayout times = new LinearLayout(c);
@@ -3207,7 +3601,7 @@ final class Overlay {
                 Glyph pv = new Glyph(c, Glyph.PREV, 0xEBFFFFFF);
                 expandedPlay = new Glyph(c, Glyph.PLAY, Color.WHITE);
                 Glyph nx = new Glyph(c, Glyph.NEXT, 0xEBFFFFFF);
-                int ch = Math.round(66 * d);
+                int ch = Math.round(46 * d);
                 controls.addView(pv, new LinearLayout.LayoutParams(0, ch, 1f));
                 controls.addView(expandedPlay, new LinearLayout.LayoutParams(0, ch, 1f));
                 controls.addView(nx, new LinearLayout.LayoutParams(0, ch, 1f));
@@ -3234,15 +3628,16 @@ final class Overlay {
                 volRow.addView(new Icons.V(c, "volume-1", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
                 volRow.addView(vol, new LinearLayout.LayoutParams(0, Math.round(38 * d), 1f));
                 volRow.addView(new Icons.V(c, "volume-2", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d)));
-                card.addView(volRow, new LinearLayout.LayoutParams(-1, Math.round(40 * d)));
+                card.addView(volRow, new LinearLayout.LayoutParams(-1, Math.round(30 * d)));
 
-                card.addView(speakerPill(c, d, "", false, pg), pillLp(d, 10, 42));
+                card.addView(speakerPill(c, d, "", false, pg), pillLp(d, 6, 34));
                 View rim = new View(c);
                 rim.setBackground(new GlassBg(0x00000000, sr));
                 shell.addView(rim, new FrameLayout.LayoutParams(-1, -1));
                 col.addView(shell, new LinearLayout.LayoutParams(cardW, -2));
-                col.addView(speakerPill(c, d, "Control Other Speakers & TVs", true, pg), pillLp(d, 16, 46));
-                pg.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+                FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+                at.topMargin = Math.round((host.getHeight() > 0 ? host.getHeight() : getResources().getDisplayMetrics().heightPixels) * 0.14f);
+                pg.addView(col, at);
                 expandedPage = pg;
                 pArt = expandedArt; pBg = expandedBg; pTitle = expandedTitle; pSub = expandedSub;
                 pTime = expandedTime; pTimeEnd = expandedTimeEnd; pPlay = expandedPlay; pSeek = expandedSeek;
@@ -3321,12 +3716,12 @@ final class Overlay {
                 final float d = c.getResources().getDisplayMetrics().density;
                 int hostW = host.getWidth() > 0 ? host.getWidth() : Math.round(360 * d);
                 final FrameLayout pg = new FrameLayout(c);
-                pg.setBackgroundColor(full ? 0 : 0x59000000);
+                pg.setBackgroundColor(full ? 0 : 0x66000000);
                 if (!full) pg.setTag("media");
                 pg.setClickable(true);
                 if (!full) pg.setOnClickListener(v -> host.closePage());
 
-                int cardW = full ? hostW : Math.round(hostW * 0.89f);
+                int cardW = full ? hostW : Math.round(hostW * 0.72f);
                 int pad = Math.round((full ? 34 : 20) * d);
                 final int sr = full ? 0 : Math.round(34 * d);
                 final CardShell shell = new CardShell(c);
@@ -3357,8 +3752,8 @@ final class Overlay {
                 shell.content = card;
                 View rim = new View(c);
                 rim.setBackground(new GlassBg(0x00000000, sr));
-                if (!full) shell.addView(rim, new FrameLayout.LayoutParams(-1, -1));
                 pg.addView(shell, full ? new FrameLayout.LayoutParams(-1, -1) : new FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER));
+                if (!full) shell.setTranslationY(-Math.round(16 * d));
 
                 LinearLayout head = new LinearLayout(c);
                 head.setGravity(Gravity.CENTER_VERTICAL);
@@ -3369,8 +3764,9 @@ final class Overlay {
                 outp.setOnClickListener(v -> openPicker(outp, pg));
                 head.addView(outp, new LinearLayout.LayoutParams(Math.round(40 * d), Math.round(40 * d)));
                 card.addView(head, new LinearLayout.LayoutParams(-1, Math.round(44 * d)));
+                if (!full) head.setVisibility(View.GONE);
 
-                int artSize = full ? Math.min(cardW - 2 * pad, Math.round(360 * d)) : Math.round((cardW - 2 * pad) * 0.52f);
+                int artSize = full ? Math.min(cardW - 2 * pad, Math.round(360 * d)) : Math.round((cardW - 2 * pad) * 0.84f);
                 expandedArt = new ImageView(c);
                 expandedArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 expandedArt.setBackgroundColor(Color.TRANSPARENT);
@@ -3380,24 +3776,26 @@ final class Overlay {
                     @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), rad); }
                 });
                 LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(artSize, artSize);
-                ap.gravity = Gravity.CENTER_HORIZONTAL; ap.topMargin = Math.round(12 * d);
+                ap.gravity = Gravity.CENTER_HORIZONTAL; ap.topMargin = full ? Math.round(12 * d) : 0;
                 FrameLayout artHolder = new FrameLayout(c);
                 artHolder.setBackground(new GlassBg(0x14FFFFFF, rad));
                 int note = Math.round(artSize * 0.4f);
                 artHolder.addView(new Icons.V(c, "music", 0x80FFFFFF), new FrameLayout.LayoutParams(note, note, Gravity.CENTER));
                 artHolder.addView(expandedArt, new FrameLayout.LayoutParams(-1, -1));
                 card.addView(artHolder, ap);
+                if (!full) artHolder.setOnClickListener(v -> { host.closePage(); openPlayerApp(); });
 
                 expandedTitle = new TextView(c);
                 expandedTitle.setTextColor(Color.WHITE); expandedTitle.setTextSize(19); expandedTitle.setTypeface(Fonts.semi(c));
                 expandedTitle.setGravity(Gravity.CENTER); expandedTitle.setSingleLine(true); expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, Math.round(32 * d));
-                tp.topMargin = Math.round(16 * d);
+                tp.topMargin = Math.round((full ? 16 : 10) * d);
                 card.addView(expandedTitle, tp);
                 expandedSub = new TextView(c);
                 expandedSub.setTextColor(0xB3FFFFFF); expandedSub.setTextSize(16); expandedSub.setTypeface(Fonts.regular(c));
                 expandedSub.setGravity(Gravity.CENTER); expandedSub.setSingleLine(true); expandedSub.setEllipsize(TextUtils.TruncateAt.END);
                 card.addView(expandedSub, new LinearLayout.LayoutParams(-1, Math.round(26 * d)));
+                if (!full) expandedSub.setVisibility(View.GONE);
 
                 LinearLayout seekRow = new LinearLayout(c);
                 seekRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -3413,7 +3811,8 @@ final class Overlay {
                 seekRow.addView(expandedSeek, new LinearLayout.LayoutParams(0, Math.round(36 * d), 1f));
                 seekRow.addView(expandedTimeEnd, new LinearLayout.LayoutParams(Math.round(46 * d), -2));
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Math.round(40 * d));
-                sp.topMargin = Math.round(10 * d);
+                sp.topMargin = Math.round((full ? 10 : 0) * d);
+                if (!full) sp.height = Math.round(32 * d);
                 card.addView(seekRow, sp);
                 expandedSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                     @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) { if (fromUser) userSeeking = true; }
@@ -3434,7 +3833,7 @@ final class Overlay {
                 Glyph pv = new Glyph(c, Glyph.PREV, Color.WHITE);
                 expandedPlay = new Glyph(c, Glyph.PLAY, Color.WHITE);
                 Glyph nx = new Glyph(c, Glyph.NEXT, Color.WHITE);
-                int ch = Math.round(60 * d);
+                int ch = Math.round((full ? 60 : 46) * d);
                 controls.addView(pv, new LinearLayout.LayoutParams(0, ch, 1f));
                 controls.addView(expandedPlay, new LinearLayout.LayoutParams(0, ch, 1f));
                 controls.addView(nx, new LinearLayout.LayoutParams(0, ch, 1f));
@@ -3464,7 +3863,8 @@ final class Overlay {
                 volRow.addView(vol, new LinearLayout.LayoutParams(0, Math.round(40 * d), 1f));
                 volRow.addView(new Icons.V(c, "volume-2", 0x99FFFFFF), new LinearLayout.LayoutParams(Math.round(30 * d), Math.round(30 * d)));
                 LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, Math.round(44 * d));
-                vp.topMargin = Math.round(6 * d);
+                vp.topMargin = Math.round((full ? 6 : 2) * d);
+                if (!full) vp.height = Math.round(34 * d);
                 card.addView(volRow, vp);
                 card.addView(speakerPill(c, d, "", false, pg), pillLp(d, 6, 40));
 
@@ -3474,8 +3874,12 @@ final class Overlay {
                 open.setOnClickListener(v -> { host.closePage(); openPlayerApp(); });
                 LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, Math.round(34 * d));
                 op.topMargin = Math.round(2 * d);
-                card.addView(open, op);
+                if (full) card.addView(open, op);
 
+                if (!full) {
+                    expandedTitle.setGravity(Gravity.START); expandedTitle.setTextSize(16);
+                    expandedSub.setGravity(Gravity.START); expandedSub.setTextSize(13);
+                }
                 expandedPage = pg;
                 update();
                 return pg;
@@ -3684,6 +4088,8 @@ final class Overlay {
         final RectF rf = new RectF();
         int glowColor = 0xFFFFFFFF;
         float glowStrength = 0.3f, touch;
+        boolean rich, flat;
+        private final Liquid liquid = new Liquid();
 
         void setGlow(int color, float strength) {
             if (color != glowColor || strength != glowStrength) { glowColor = color; glowStrength = strength; invalidateSelf(); }
@@ -3709,11 +4115,10 @@ final class Overlay {
         void setRadius(int r) { if (r != radius) { radius = r; invalidateSelf(); } }
 
         @Override protected void onBoundsChange(Rect b) {
-            rim.setStrokeWidth(Math.max(1f, b.width() * 0.008f + 0.8f));
-            sheen.setShader(new LinearGradient(0, b.top, 0, b.top + Math.max(1f, b.height() * 0.55f), 0x2CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            rim.setStrokeWidth(2f);
             rim.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                    Glow.level > 0 ? new int[]{0x70FFFFFF, 0x10FFFFFF, 0x48FFFFFF} : new int[]{0x48FFFFFF, 0x08FFFFFF, 0x2AFFFFFF},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{0x5AFFFFFF, 0x14FFFFFF, 0x10FFFFFF, 0x40FFFFFF},
+                    new float[]{0f, 0.3f, 0.7f, 1f}, Shader.TileMode.CLAMP));
         }
 
         @Override public void draw(Canvas c) {
@@ -3721,15 +4126,22 @@ final class Overlay {
                 Rect b = getBounds();
                 float half = Math.min(b.width(), b.height()) / 2f;
                 float rad = radius < 0 ? half : Math.min(radius, half);
-                f.setColor(fill);
                 rf.set(b);
+                int paint = fill, alpha = fill >>> 24;
+                boolean pane = !flat && (fill & 0xFFFFFF) == 0xFFFFFF && alpha > 0 && alpha <= 0x50;     // glass tile
+                boolean dark = !flat && alpha >= 0x60 && ((fill >> 16) & 255) < 0x45 && ((fill >> 8) & 255) < 0x45 && (fill & 255) < 0x45;   // menu card
+                if (pane) paint = alpha > 0x28 ? 0xC03A3A3C : 0xB82A2A2C;
+                if ((pane || dark) && liquid.draw(c, this, b, rad, dark ? 0.72f : 0.5f, (pane && alpha > 0x28 ? 0.05f : 0f) + touch * 0.1f)) {
+                    if (touch > 0.01f) Glow.draw(c, rf, rad, glowColor, touch * 0.6f);
+                    return;
+                }
+                f.setColor(paint);
                 Glow.shape(c, rf, rad, f);
-                if (Glow.level > 0 && !Glow.cheap && (fill >>> 24) >= 0x14) Glow.shape(c, rf, rad, sheen);
                 float h = rim.getStrokeWidth() / 2f;
                 rf.set(b.left + h, b.top + h, b.right - h, b.bottom - h);
-                Glow.shape(c, rf, rad, rim);
+                if (!flat) Glow.shape(c, rf, rad, rim);
                 rf.set(b);
-                Glow.draw(c, rf, rad, glowColor, glowStrength + touch * 0.6f);
+                if (touch > 0.01f) Glow.draw(c, rf, rad, glowColor, touch * 0.6f);
             } catch (Throwable t) { /* skip */ }
         }
 
@@ -3740,7 +4152,7 @@ final class Overlay {
 
     /** Small drawn icons so we depend on no resources. */
     static final class Glyph extends View {
-        static final int PLAY = 0, PAUSE = 1, PREV = 2, NEXT = 3, SUN = 4, SPEAKER = 5, GEAR = 6, EDIT = 7, CHECK = 8;
+        static final int PLUS = 9, POWER = 10, PLAY = 0, PAUSE = 1, PREV = 2, NEXT = 3, SUN = 4, SPEAKER = 5, GEAR = 6, EDIT = 7, CHECK = 8;
         int type, color;
         static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
         static final Path PATH = new Path();
@@ -3760,6 +4172,19 @@ final class Overlay {
             try {
                 if (type == GEAR) { Icons.draw(c, "settings", cx, cy, s * 0.95f, color); return; }
                 if (type == EDIT) { Icons.draw(c, "square-pen", cx, cy, s * 0.95f, color); return; }
+                if (type == PLUS || type == POWER) {
+                    P.setStyle(Paint.Style.STROKE); P.setStrokeCap(Paint.Cap.ROUND); P.setStrokeWidth(s * 0.12f); P.setColor(color);
+                    if (type == PLUS) {
+                        c.drawLine(cx - s * 0.36f, cy, cx + s * 0.36f, cy, P);
+                        c.drawLine(cx, cy - s * 0.36f, cx, cy + s * 0.36f, P);
+                    } else {
+                        R.set(cx - s * 0.36f, cy - s * 0.34f, cx + s * 0.36f, cy + s * 0.38f);
+                        c.drawArc(R, -55f, 290f, false, P);
+                        c.drawLine(cx, cy - s * 0.44f, cx, cy - s * 0.04f, P);
+                    }
+                    P.setStyle(Paint.Style.FILL);
+                    return;
+                }
                 if (type == CHECK) { Icons.draw(c, "check", cx, cy, s * 1.05f, color); return; }
                 P.setColor(color);
                 P.setStyle(Paint.Style.FILL);

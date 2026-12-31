@@ -40,13 +40,13 @@ final class HoldMenu extends FrameLayout {
     private boolean conn;
 
     static float tiltScale = 1f, springScale = 1f;
-    static int holdMs = 250;
+    static int holdMs = 200;
 
     static void load(android.content.SharedPreferences p) {
         try {
             Tilt.load(p); Motion.load(p); tiltScale = Tilt.k(); Glassify.loadQuality(p); Glassify.loadDelay(p);
             springScale = new float[]{0.7f, 1f, 1.45f}[Math.max(0, Math.min(2, p.getInt("spring_lvl", 1)))];
-            holdMs = new int[]{160, 250, 420}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
+            holdMs = new int[]{140, 200, 360}[Math.max(0, Math.min(2, p.getInt("hold_lvl", 1)))];
             Overlay.Glow.squircle = p.getInt("corner_lvl", 0) == 0;
         } catch (Throwable ignore) { }
     }
@@ -87,15 +87,41 @@ final class HoldMenu extends FrameLayout {
         return null;
     }
 
-    static void performHaptic(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); }
+    static void performHaptic(View v) { buzz(v, android.os.VibrationEffect.EFFECT_CLICK); }
+
+    /** Drives the vibrator directly: ColorOS ignores some of the view haptic constants. */
+    static void buzz(View v, int effect) {
+        if (!Tilt.haptic) return;
+        try {
+            android.os.Vibrator vb = (android.os.Vibrator) v.getContext().getSystemService(Context.VIBRATOR_SERVICE);
+            vb.vibrate(android.os.VibrationEffect.createPredefined(effect));
+        } catch (Throwable t) { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); }
+    }
 
     /** ColorOS calls it "Power saving"; we call it what iOS does. */
     static String fix(String t) {
         if (t == null) return "";
         String l = t.toLowerCase(Locale.ROOT);
-        if (l.contains("power saving") || l.contains("battery saver") || l.equals("power saver")) return "Low power mode";
+        if (l.contains("power saving") || l.contains("battery saver") || l.equals("power saver")) return "Battery Saver";
+        if (l.contains("high perf")) return "Performance";
         return t;
     }
+
+    /** 1 = ringer, 2 = Do Not Disturb, 0 = anything else. These two open on a tap, like the reference. */
+    static int kind(Object tile) {
+        try {
+            String k = Overlay.specOf(tile);
+            try { Object st = XposedHelpers.callMethod(tile, "getState"); k += " " + String.valueOf(XposedHelpers.getObjectField(st, "label")).toLowerCase(Locale.ROOT); }
+            catch (Throwable ignore) { }
+            String n = Icons.nameFor(k);
+            if ("moon".equals(n)) return 2;
+            return "bell".equals(n) || "silent".equals(n) || "vibrate".equals(n) ? 1 : 0;
+        } catch (Throwable t) { return 0; }
+    }
+
+    View anchor;
+    private Grow grow;
+    private int style;   // 0 card, 1 ringer dropdown, 2 floating pills
 
     // ------------------------------------------------------------------ entry points
     static void open(Overlay.CC host, View anchor, Object tile) {
@@ -126,11 +152,23 @@ final class HoldMenu extends FrameLayout {
         } catch (Throwable t) { Hook.log("holdmenu background: " + t); }
     }
 
+    /** The + button's dropdown. */
+    static void openPlus(Overlay.CC host, View anchor) {
+        try {
+            if (host == null || host.getWidth() <= 0 || host.page != null) return;
+            HoldMenu m = new HoldMenu(host, anchor, 0f, 0f, null, false);
+            m.style = 3;
+            m.buildBackground();
+            host.showPage(m);
+        } catch (Throwable t) { Hook.log("plus menu: " + t); }
+    }
+
     private HoldMenu(final Overlay.CC host, View anchor, float px, float py, Object tile, boolean conn) {
         super(host.getContext());
         this.host = host;
         this.tile = tile;
         this.conn = conn;
+        this.anchor = anchor;
         Context c = getContext();
         d = c.getResources().getDisplayMetrics().density;
         spec = tile == null ? "" : Overlay.specOf(tile);
@@ -162,9 +200,6 @@ final class HoldMenu extends FrameLayout {
         });
         card.setBackground(new Overlay.GlassBg(0xB81C1C1E, rad));
         Glassify.apply(card, rad, false, true);
-        card.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, MotionEvent e) { tilt(v, e, 3.5f); return false; }
-        });
         col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         int p = Math.round(16 * d);
@@ -434,6 +469,9 @@ final class HoldMenu extends FrameLayout {
     private void buildTile() {
         col.removeAllViews();
         final Context c = getContext();
+        if (nm.equals("moon")) { dndMenu(c); return; }
+        if (nm.equals("silent") || nm.equals("vibrate") || nm.equals("bell")) { ringerMenu(c); return; }
+        if (nm.equals("flashlight")) { torchMenu(c); return; }
         col.addView(makeHead(c));
 
         try { extras(c); } catch (Throwable t) { Hook.log("holdmenu extras " + spec + ": " + t); }
@@ -442,6 +480,95 @@ final class HoldMenu extends FrameLayout {
             @Override public void run() { host.closePage(); Overlay.tileCall(host.cl, tile, "longClick"); }
         }));
         finish(280);
+    }
+
+    /** The light slider floats on its own, with no card behind it. */
+    private void torchMenu(final Context c) {
+        style = 2;
+        boolean on = false;
+        try { on = XposedHelpers.getIntField(XposedHelpers.callMethod(tile, "getState"), "state") == 2; } catch (Throwable ignore) { }
+        card.setBackground(null);
+        col.setPadding(0, 0, 0, 0);
+        col.addView(new TorchPanel(c, on), new LinearLayout.LayoutParams(-1, -2));
+        finish(240);
+    }
+
+    /** Small dropdown right above the tile: Sound / Vibrate / Mute. */
+    private void ringerMenu(final Context c) {
+        style = 1;
+        final AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        final String[] names = {"Sound", "Vibrate", "Mute"}, icons = {"bell", "vibrate", "silent"};
+        final int[] modes = {AudioManager.RINGER_MODE_NORMAL, AudioManager.RINGER_MODE_VIBRATE, AudioManager.RINGER_MODE_SILENT};
+        final Icons.V[] checks = new Icons.V[3];
+        col.setPadding(dp(12), dp(6), dp(12), dp(6));
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            LinearLayout r = new LinearLayout(c);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(15), dp(15));
+            ip.rightMargin = dp(12);
+            r.addView(new Icons.V(c, icons[i], Color.WHITE), ip);
+            r.addView(text(names[i], 14, Color.WHITE, false), new LinearLayout.LayoutParams(0, -2, 1f));
+            checks[i] = new Icons.V(c, "check", Color.WHITE);
+            checks[i].setVisibility(am.getRingerMode() == modes[i] ? View.VISIBLE : View.INVISIBLE);
+            r.addView(checks[i], new LinearLayout.LayoutParams(dp(13), dp(13)));
+            r.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { am.setRingerMode(modes[idx]); } catch (Throwable t) { Hook.log("ringer: " + t); Overlay.tileCall(host.cl, tile, "click"); }
+                    for (int j = 0; j < 3; j++) checks[j].setVisibility(j == idx ? View.VISIBLE : View.INVISIBLE);
+                    h.postDelayed(new Runnable() { @Override public void run() { host.closePage(); } }, 180L);
+                }
+            });
+            col.addView(r, new LinearLayout.LayoutParams(-1, dp(36)));
+        }
+        finish(132);
+    }
+
+    /** Four floating pills in the middle of the screen, no card behind them. */
+    private void dndMenu(final Context c) {
+        style = 2;
+        final android.app.NotificationManager nmg = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        final String[] names = {"Off", "Priority only", "Alarms only", "Total silence"}, icons = {"bell", "moon", "alarm", "silent"};
+        final int[] fl = {android.app.NotificationManager.INTERRUPTION_FILTER_ALL, android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS, android.app.NotificationManager.INTERRUPTION_FILTER_NONE};
+        final FrameLayout[] pl = new FrameLayout[4];
+        final TextView[] tv = new TextView[4];
+        final Icons.V[] ic = new Icons.V[4];
+        card.setBackground(null);
+        col.setPadding(0, 0, 0, 0);
+        int sel = 0;
+        for (int i = 0; i < 4; i++) if (nmg.getCurrentInterruptionFilter() == fl[i]) sel = i;
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            pl[i] = new FrameLayout(c);
+            ic[i] = new Icons.V(c, icons[i], Color.WHITE);
+            FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER_VERTICAL);
+            ip.leftMargin = dp(18);
+            pl[i].addView(ic[i], ip);
+            tv[i] = text(names[i], 15, Color.WHITE, true);
+            pl[i].addView(tv[i], new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            pl[i].setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { nmg.setInterruptionFilter(fl[idx]); } catch (Throwable t) { Hook.log("focus: " + t); Overlay.tileCall(host.cl, tile, "click"); }
+                    paintDnd(pl, tv, ic, idx);
+                    h.postDelayed(new Runnable() { @Override public void run() { host.closePage(); } }, 180L);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
+            if (i > 0) lp.topMargin = dp(15);
+            col.addView(pl[i], lp);
+        }
+        paintDnd(pl, tv, ic, sel);
+        finish(220);
+    }
+
+    private void paintDnd(FrameLayout[] pl, TextView[] tv, Icons.V[] ic, int sel) {
+        for (int j = 0; j < 4; j++) {
+            boolean on = j == sel;
+            pl[j].setBackground(new Overlay.GlassBg(on ? 0xF5FFFFFF : 0x22FFFFFF, -1));
+            tv[j].setTextColor(on ? 0xFF1C1C1E : Color.WHITE);
+            ic[j].setColor(on ? 0xFF5E5CE6 : Color.WHITE);
+        }
     }
 
     private View pill(boolean on) {
@@ -535,7 +662,7 @@ final class HoldMenu extends FrameLayout {
                 }));
                 break;
             }
-        } else if (nm.equals("battery-charging")) {
+        } else if (nm.equals("battery-low")) {
             android.os.BatteryManager bm = (android.os.BatteryManager) c.getSystemService(Context.BATTERY_SERVICE);
             int pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
             col.addView(row("battery-charging", 0xFF30D158, "Battery " + pct + "%", ((android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE)).isPowerSaveMode() ? "Low power mode is on" : "Normal", null));
@@ -629,7 +756,7 @@ final class HoldMenu extends FrameLayout {
                     float ppm = getWidth() / 24f;
                     val = Math.max(1f, Math.min(180f, downVal - (e.getX() - downX) / ppm));
                     int mi = Math.round(val);
-                    if (mi != lastTick) { lastTick = mi; try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignore) { } }
+                    if (mi != lastTick) { lastTick = mi; HoldMenu.buzz(HoldMenu.this, android.os.VibrationEffect.EFFECT_TICK); }
                     invalidate();
                     if (onChange != null) onChange.run();
                     return true;
@@ -687,35 +814,44 @@ final class HoldMenu extends FrameLayout {
         }));
         col.addView(menuRow("plus", "Add a Control", new Runnable() { @Override public void run() { host.showAddSheet(); } }));
         col.addView(menuRow("settings", "Settings", new Runnable() { @Override public void run() { host.showSettingsSheet(); } }));
-        finish(250);
+        finish(style == 3 ? 190 : 250);
     }
 
     // ------------------------------------------------------------------ connectivity block menu
+    /** The block opens into the reference grid: airplane pill, four big squares, then pills. */
     private void buildConn() {
+        style = 2;
         col.removeAllViews();
+        col.setPadding(0, 0, 0, 0);
+        card.setBackground(null);
         final Context c = getContext();
         List<Object> all = host.readTiles();
         java.util.Set<Object> used = new java.util.HashSet<>();
-        Object[] t = {
-                Overlay.CC.findTile(all, used, "wifi", "wlan", "internet"), Overlay.CC.findTile(all, used, "cell", "mobile", "data"),
-                Overlay.CC.findTile(all, used, "bt", "bluetooth"), Overlay.CC.findTile(all, used, "airplane", "flight"),
-                Overlay.CC.findTile(all, used, "quickshare", "quick_share", "share"), Overlay.CC.findTile(all, used, "hotspot", "tether"),
-                Overlay.CC.findTile(all, used, "vpn"), Overlay.CC.findTile(all, used, "nfc")};
-        int W = Math.min(host.getWidth() - dp(32), dp(330)) - 2 * dp(16), gap = dp(9), ch = dp(64);
-        int n = 0;
-        for (Object o : t) {
+        String[][] want = {{"airplane", "flight"}, {"wifi", "wlan", "internet"}, {"quickshare", "quick_share", "share"},
+                {"cell", "mobile", "data"}, {"bt", "bluetooth"}, {"hotspot", "tether"}, {"vpn"}, {"location", "nfc"}};
+        int W = Math.min(host.getWidth() - dp(32), dp(292)), gap = dp(10), pill = dp(58), sq = (W - gap) / 2;
+        LinearLayout row = null;
+        for (int i = 0; i < want.length; i++) {
+            Object o = Overlay.CC.findTile(all, used, want[i]);
             if (o == null) continue;
-            // Full-width horizontal cards give the icon, title and On/Off state separate space.
-            ConnCard cc = new ConnCard(c, host.cl, o, true, W, ch);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(W, ch);
-            if (n > 0) lp.topMargin = gap;
-            col.addView(cc, lp);
+            boolean square = i >= 1 && i <= 4;
+            ConnCard cc = new ConnCard(c, host.cl, o, !square, square ? sq : W, square ? sq : pill);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(square ? sq : W, square ? sq : pill);
+            if (!square) { lp.topMargin = col.getChildCount() > 0 ? gap : 0; col.addView(cc, lp); row = null; }
+            else {
+                if (row == null || row.getChildCount() == 2) {
+                    row = new LinearLayout(c);
+                    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(W, sq);
+                    rp.topMargin = gap;
+                    col.addView(row, rp);
+                } else lp.leftMargin = gap;
+                row.addView(cc, lp);
+            }
             host.connCards.add(cc);
             cards.add(cc);
             try { Object st = XposedHelpers.callMethod(o, "getState"); if (st != null) cc.apply(st); } catch (Throwable ignore) { }
-            n++;
         }
-        finish(Math.min(host.getWidth() - dp(32), dp(330)));
+        finish(W);
     }
 
     // ------------------------------------------------------------------ placement and animation
@@ -741,6 +877,20 @@ final class HoldMenu extends FrameLayout {
             lp.width = w; lp.height = ch; card.setLayoutParams(lp);
             return;
         }
+        if (style == 1 && anchor != null) {
+            int[] a = new int[2], o = new int[2];
+            anchor.getLocationInWindow(a); host.getLocationInWindow(o);
+            cardLeft = Math.max(dp(8), Math.min(host.getWidth() - w - dp(8), a[0] - o[0] + anchor.getWidth() - w));
+            cardTop = Math.max(dp(8), a[1] - o[1] - ch - dp(7));
+        } else if (style == 3 && anchor != null) {
+            int[] a = new int[2], o = new int[2];
+            anchor.getLocationInWindow(a); host.getLocationInWindow(o);
+            cardLeft = Math.max(dp(8), a[0] - o[0]);
+            cardTop = a[1] - o[1] + anchor.getHeight() + dp(6);
+        } else if (style == 2) {
+            cardLeft = (host.getWidth() - w) / 2;
+            cardTop = Math.max(dp(60), Math.round(hostH * 0.4f) - ch / 2);
+        }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, ch);
         lp.leftMargin = cardLeft; lp.topMargin = cardTop;
         addView(card, lp);
@@ -756,17 +906,30 @@ final class HoldMenu extends FrameLayout {
         super.onDetachedFromWindow();
         h.removeCallbacksAndMessages(null);
         spring.cancel();
+        if (grow != null) grow.restore();
         host.connCards.removeAll(cards);
     }
+
+    /** Window rect of the pressed tile; when set the card grows out of exactly that shape. */
+    float[] from;
+    private Motion.Morph morph;
 
     float originX() { return ox; }
     float originY() { return oy; }
 
     void animateIn() {
-        if (Tilt.haptic) { try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignore) { } }
+        if (style == 3 || kind(tile) != 0) performHaptic(this);
+        if (anchor != null && Motion.fly && from != null) {
+            boolean small = style == 1 || style == 3;
+            setBackgroundColor(0x66000000);
+            View caption = anchor instanceof Overlay.TileBtn ? ((Overlay.TileBtn) anchor).labelView : null;
+            grow = new Grow(host, this, card, card.getChildAt(0), anchor, caption, d * (small ? 16 : 34),
+                    style == 2 ? 0 : 0xD01C1C1E, 8f, small);
+            grow.open();
+            return;
+        }
         card.setCameraDistance(10000f * d);
-        card.setPivotX(ox - cardLeft);
-        card.setPivotY(oy - cardTop);
+        if (from == null || !Motion.fly) { card.setPivotX(ox - cardLeft); card.setPivotY(oy - cardTop); }
         final float side = (ox - (cardLeft + card.getLayoutParams().width / 2f)) > 0 ? -1f : 1f;
         final float tk = Tilt.k();
         // v4.1.0: the card flies out of the pressed tile (pivot = the tile) instead of just popping
@@ -779,10 +942,10 @@ final class HoldMenu extends FrameLayout {
         final int nRows = conn ? 0 : col.getChildCount();
         final float rise = dp(12);
         for (int i = 0; i < nRows; i++) { View ch = col.getChildAt(i); ch.setAlpha(0f); ch.setTranslationY(rise); }
-        spring.start(0f, 0f, 1f, Motion.stiff() * springScale, Motion.ratio(), new SpringDriver.Update() {
+        final Runnable go = () -> spring.start(0f, 0f, 1f, Motion.stiff() * springScale, Motion.ratio(), new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = s0 + (1f - s0) * v;
-                card.setScaleX(s); card.setScaleY(s);
+                if (morph != null) morph.apply(v); else { card.setScaleX(s); card.setScaleY(s); }
                 card.setAlpha(Math.max(0f, Math.min(1f, v * 3f)));
                 card.setRotationX((1f - v) * -9f * tk);
                 card.setRotationY((1f - v) * 7f * side * tk);
@@ -797,16 +960,19 @@ final class HoldMenu extends FrameLayout {
             for (int i = 0; i < col.getChildCount(); i++) { View ch = col.getChildAt(i); ch.setAlpha(1f); ch.setTranslationY(0f); }
             Glint.play(card);
         } });
+        if (from != null && Motion.fly) Motion.whenLaidOut(card, () -> { morph = Motion.Morph.of(card, from); morph.apply(0f); go.run(); });
+        else go.run();
         fadeScrim(0, 255, 150L);
     }
 
     void animateOut(final Runnable end) {
+        if (grow != null) { setClickable(false); grow.close(end); return; }
         final float s0 = Motion.fly ? 0.12f : 0.5f;
         card.setLayerType(LAYER_TYPE_HARDWARE, null);
         spring.start(1f, 0f, 0f, Motion.CLOSE_K, Motion.CLOSE_R, new SpringDriver.Update() {
             @Override public void on(float v) {
                 float s = s0 + (1f - s0) * Math.max(0f, v);
-                card.setScaleX(s); card.setScaleY(s);
+                if (morph != null) morph.apply(Math.max(0f, v)); else { card.setScaleX(s); card.setScaleY(s); }
                 card.setAlpha(Math.max(0f, Math.min(1f, v * 1.8f)));
                 card.setRotationX((1f - v) * -12f * Tilt.k());
             }

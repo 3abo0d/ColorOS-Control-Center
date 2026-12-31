@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.view.View;
 import java.util.HashMap;
 import java.util.Locale;
@@ -64,11 +65,81 @@ final class Icons {
         D.put("resize", "M 4 21 C 3.717 21 3.479 20.904 3.288 20.712 C 3.096 20.521 3 20.283 3 20 L 3 14 C 3 13.717 3.096 13.479 3.288 13.287 C 3.479 13.096 3.717 13 4 13 C 4.283 13 4.521 13.096 4.713 13.287 C 4.904 13.479 5 13.717 5 14 L 5 17.6 L 17.6 5 L 14 5 C 13.717 5 13.479 4.904 13.288 4.712 C 13.096 4.521 13 4.283 13 4 C 13 3.717 13.096 3.479 13.288 3.287 C 13.479 3.096 13.717 3 14 3 L 20 3 C 20.283 3 20.521 3.096 20.713 3.287 C 20.904 3.479 21 3.717 21 4 L 21 10 C 21 10.283 20.904 10.521 20.713 10.712 C 20.521 10.904 20.283 11 20 11 C 19.717 11 19.479 10.904 19.288 10.712 C 19.096 10.521 19 10.283 19 10 L 19 6.4 L 6.4 19 L 10 19 C 10.283 19 10.521 19.096 10.713 19.288 C 10.904 19.479 11 19.717 11 20 C 11 20.283 10.904 20.521 10.713 20.712 C 10.521 20.904 10.283 21 10 21 L 4 21 Z");
     }
 
+    static { D.put("mirror", ""); D.put("airdrop", ""); }
+
+    /** iOS-style icons drawn here (24x24 box); these override the Material paths of the same name. */
+    private static Path custom(String name) {
+        Path s = new Path(), dots = new Path();
+        float w = 2f;
+        switch (name) {
+            case "arrow-up-down": // cellular bars, like the status bar
+                for (int i = 0; i < 4; i++)
+                    dots.addRoundRect(new RectF(3 + i * 5f, 15 - i * 3.3f, 6.4f + i * 5f, 20), 1.1f, 1.1f, Path.Direction.CW);
+                break;
+            case "battery-low": // lying battery with a little charge left
+                s.addRoundRect(new RectF(2.5f, 7.5f, 19.5f, 16.5f), 2.8f, 2.8f, Path.Direction.CW);
+                dots.addRoundRect(new RectF(5, 10, 9.5f, 14), 0.9f, 0.9f, Path.Direction.CW);
+                dots.addRoundRect(new RectF(21, 10, 22.8f, 14), 0.9f, 0.9f, Path.Direction.CW);
+                w = 1.7f;
+                break;
+            case "music": // two beamed notes
+                dots.addCircle(7, 18, 3, Path.Direction.CW);
+                dots.addCircle(17, 16, 3, Path.Direction.CW);
+                dots.addRect(8.3f, 7, 10, 18, Path.Direction.CW);
+                dots.addRect(18.3f, 5, 20, 16, Path.Direction.CW);
+                dots.moveTo(8.3f, 6); dots.lineTo(20, 3.4f); dots.lineTo(20, 7.4f); dots.lineTo(8.3f, 10); dots.close();
+                break;
+            case "airdrop":
+                for (float r : new float[]{4, 7, 10}) s.addArc(new RectF(12 - r, 12 - r, 12 + r, 12 + r), 125, 290);
+                dots.addCircle(12, 12, 1.8f, Path.Direction.CW);
+                w = 1.6f;
+                break;
+            case "radio": // personal hotspot: two linked loops
+                s.addRoundRect(new RectF(2, 8, 14, 16), 4, 4, Path.Direction.CW);
+                s.addRoundRect(new RectF(10, 8, 22, 16), 4, 4, Path.Direction.CW);
+                w = 2.2f;
+                break;
+            case "nfc": // contactless waves
+                for (float r : new float[]{3, 7, 11, 15}) s.addArc(new RectF(4 - r, 12 - r, 4 + r, 12 + r), -40, 80);
+                break;
+            case "video": // screen recording: dot in a ring
+                s.addCircle(12, 12, 9.5f, Path.Direction.CW);
+                dots.addCircle(12, 12, 5.5f, Path.Direction.CW);
+                break;
+            case "mirror": // screen mirroring: two overlapping screens
+                s.moveTo(6, 15); s.lineTo(5, 15); s.quadTo(3, 15, 3, 13); s.lineTo(3, 6); s.quadTo(3, 4, 5, 4);
+                s.lineTo(15, 4); s.quadTo(17, 4, 17, 6); s.lineTo(17, 8);
+                s.addRoundRect(new RectF(8, 9, 22, 20), 2.5f, 2.5f, Path.Direction.CW);
+                break;
+            case "rotate": case "rotate-on": // lock inside a circular arrow
+                s.addArc(new RectF(2.5f, 2.5f, 21.5f, 21.5f), -60, 300);
+                s.addArc(new RectF(9.5f, 7.5f, 14.5f, 13.5f), 180, 180);
+                dots.addRoundRect(new RectF(8, 10.5f, 16, 16.5f), 1.5f, 1.5f, Path.Direction.CW);
+                Path head = new Path();
+                head.moveTo(9.7f, 2.4f); head.lineTo(6, 1.5f); head.lineTo(8.5f, 6); head.close();
+                dots.op(head, Path.Op.UNION);
+                break;
+            default:
+                return null;
+        }
+        Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        sp.setStyle(Paint.Style.STROKE);
+        sp.setStrokeWidth(w);
+        sp.setStrokeCap(Paint.Cap.ROUND);
+        sp.setStrokeJoin(Paint.Join.ROUND);
+        Path out = new Path();
+        sp.getFillPath(s, out);
+        out.op(dots, Path.Op.UNION);
+        return out;
+    }
+
     static float f(String s) { return Float.parseFloat(s); }
 
     static Path path(String name) {
         Path p = CACHE.get(name);
         if (p != null) return p;
+        p = "bell".equals(name) ? bellShape() : "silent".equals(name) ? silentShape(1f) : custom(name);
+        if (p != null) { CACHE.put(name, p); return p; }
         String d = D.get(name);
         if (d == null) return null;
         p = new Path();
@@ -84,6 +155,60 @@ final class Icons {
         }
         CACHE.put(name, p);
         return p;
+    }
+
+    private static Path bellShape() {
+        Path p = new Path();
+        p.moveTo(12f, 2.4f);
+        p.cubicTo(12.85f, 2.4f, 13.5f, 3.05f, 13.5f, 3.9f);
+        p.lineTo(13.5f, 4.4f);
+        p.cubicTo(16.4f, 5.1f, 18.3f, 7.6f, 18.3f, 10.7f);
+        p.lineTo(18.3f, 14.4f);
+        p.lineTo(20f, 16.7f);
+        p.cubicTo(20.5f, 17.45f, 20f, 18.4f, 19.1f, 18.4f);
+        p.lineTo(4.9f, 18.4f);
+        p.cubicTo(4f, 18.4f, 3.5f, 17.45f, 4f, 16.7f);
+        p.lineTo(5.7f, 14.4f);
+        p.lineTo(5.7f, 10.7f);
+        p.cubicTo(5.7f, 7.6f, 7.6f, 5.1f, 10.5f, 4.4f);
+        p.lineTo(10.5f, 3.9f);
+        p.cubicTo(10.5f, 3.05f, 11.15f, 2.4f, 12f, 2.4f);
+        p.close();
+        p.moveTo(9.5f, 19.6f);
+        p.lineTo(14.5f, 19.6f);
+        p.cubicTo(14.3f, 20.95f, 13.25f, 21.9f, 12f, 21.9f);
+        p.cubicTo(10.75f, 21.9f, 9.7f, 20.95f, 9.5f, 19.6f);
+        p.close();
+        return p;
+    }
+
+    private static Path bar(float k, float width) {
+        Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
+        s.setStyle(Paint.Style.STROKE); s.setStrokeCap(Paint.Cap.ROUND); s.setStrokeWidth(width);
+        Path line = new Path(), out = new Path();
+        line.moveTo(3.6f, 3f);
+        line.lineTo(3.6f + 16.8f * k, 3f + 18f * k);
+        s.getFillPath(line, out);
+        return out;
+    }
+
+    /** Solid bell struck through; k draws the slash from 0 to 1. */
+    private static Path silentShape(float k) {
+        Path p = bellShape();
+        if (k <= 0f) return p;
+        p.op(bar(k, 4.2f), Path.Op.DIFFERENCE);
+        p.op(bar(k, 1.8f), Path.Op.UNION);
+        return p;
+    }
+
+    static void silent(Canvas c, float cx, float cy, float size, int color, float k) {
+        PAINT.setStyle(Paint.Style.FILL);
+        PAINT.setColor(color);
+        c.save();
+        c.translate(cx - size / 2f, cy - size / 2f);
+        c.scale(size / 24f, size / 24f);
+        c.drawPath(silentShape(k), PAINT);
+        c.restore();
     }
 
     static void draw(Canvas c, String name, float cx, float cy, float size, int color) {
@@ -102,11 +227,11 @@ final class Icons {
 
     static int colorFor(String n) {
         switch (n) {
-            case "wifi": case "bluetooth": case "refresh-cw": case "map-pin": case "nfc": return 0xFF0A84FF;
+            case "airdrop": case "wifi": case "bluetooth": case "refresh-cw": case "map-pin": case "nfc": return 0xFF0A84FF;
             case "plane": case "gauge": case "house": case "wallet": return 0xFFFF9F0A;
             case "arrow-up-down": case "radio": case "memory-stick": return 0xFF30D158;
             case "moon": return 0xFF7D7AFF;
-            case "flashlight": case "sun": case "battery-charging": return 0xFFFFD60A;
+            case "flashlight": case "sun": case "battery-charging": case "battery-low": return 0xFFFFD60A;
             case "rotate": case "vibrate": case "video": case "pin": return 0xFFFF453A;
             case "briefcase": return 0xFFBF5AF2;
             case "silent": return 0xFFFF9F0A;
@@ -131,7 +256,7 @@ final class Icons {
         else if (has(s, "bluetooth") || s.startsWith("bt ")) n = "bluetooth";
         else if (has(s, "airplane", "flight")) n = "plane";
         else if (has(s, "perform")) n = "gauge";
-        else if (has(s, "battery", "saver", "saving", "power")) n = "battery-charging";
+        else if (has(s, "battery", "saver", "saving", "power")) n = "battery-low";
         else if (has(s, "hotspot", "tether")) n = "radio";
         else if (has(s, "cell", "mobile", "data", "internet")) n = "arrow-up-down";
         else if (has(s, "dnd", "zen", "focus", "moon", "disturb")) n = "moon";
@@ -140,7 +265,7 @@ final class Icons {
         else if (WORK.matcher(s).find() || has(s, "profile")) n = "briefcase";
         else if (has(s, "home", "device_control", "device contr")) n = "house";
         else if (has(s, "dark", "night")) n = "contrast";
-        else if (has(s, "quickshare", "quick_share", "quick share")) n = "refresh-cw";
+        else if (has(s, "quickshare", "quick_share", "quick share")) n = "airdrop";
         else if (has(s, "silent", "mute")) n = "silent";
         else if (has(s, "vibrat")) n = "vibrate";
         else if (RING.matcher(s).find() || has(s, "ringer", "sound mode", "soundmode")) n = "bell";
@@ -149,6 +274,7 @@ final class Icons {
         else if (has(s, "nfc")) n = "nfc";
         else if (has(s, "screenrecord", "screen_record", "record")) n = "video";
         else if (has(s, "screenshot")) n = "scan";
+        else if (has(s, "cast", "mirror")) n = "mirror";
         else if (has(s, "camera")) n = "camera";
         else if (has(s, "wallet")) n = "wallet";
         else if (has(s, "bright")) n = "sun";

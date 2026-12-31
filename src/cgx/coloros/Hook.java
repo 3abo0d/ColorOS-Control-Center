@@ -105,13 +105,13 @@ public class Hook implements IXposedHookLoadPackage, IXposedHookZygoteInit {
         if (qs == null) { log("MISSING " + C_QSIMPL); return; }
         XposedHelpers.findAndHookMethod(qs, "onComponentCreated",
                 "com.android.systemui.qs.dagger.QSComponent", android.os.Bundle.class,
-                new XC_MethodHook() {
+                new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                     @Override protected void afterHookedMethod(MethodHookParam p) {
                         try { report(cl); } catch (Throwable t) { log("report: " + t); }
                     }
                 });
         // first time the panel becomes visible: dump the (now populated) view tree
-        XposedHelpers.findAndHookMethod(qs, "setQsVisible", boolean.class, new XC_MethodHook() {
+        XposedHelpers.findAndHookMethod(qs, "setQsVisible", boolean.class, new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 if (!(Boolean) p.args[0] || dumps >= 1) return;
                 new Handler(Looper.getMainLooper()).postDelayed(Hook::dumpTree, 1200);
@@ -141,7 +141,7 @@ public class Hook implements IXposedHookLoadPackage, IXposedHookZygoteInit {
     static void hookContainer(ClassLoader cl) {
         Class<?> c = XposedHelpers.findClassIfExists(C_QSCONT, cl);
         if (c == null) { log("MISSING " + C_QSCONT); return; }
-        XposedHelpers.findAndHookMethod(c, "onFinishInflate", new XC_MethodHook() {
+        XposedHelpers.findAndHookMethod(c, "onFinishInflate", new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 qsRoot = new WeakReference<>((View) p.thisObject);
                 log("QS container inflated: " + p.thisObject.getClass().getName());
@@ -180,7 +180,7 @@ public class Hook implements IXposedHookLoadPackage, IXposedHookZygoteInit {
     static void hookRim(ClassLoader cl) {
         Class<?> res = XposedHelpers.findClassIfExists(C_FGRES, cl);
         if (res == null) { log("MISSING " + C_FGRES); return; }
-        XposedHelpers.findAndHookMethod(res, "getFluidGlassBg", Context.class, int.class, new XC_MethodHook() {
+        XposedHelpers.findAndHookMethod(res, "getFluidGlassBg", Context.class, int.class, new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 try {
                     refreshProps();
@@ -213,7 +213,7 @@ public class Hook implements IXposedHookLoadPackage, IXposedHookZygoteInit {
         if (scan == null) log("MISSING " + C_SCAN);
         else {
             XposedHelpers.findAndHookMethod(scan, "onPluginConnected",
-                    "com.android.systemui.plugins.qs.QsPanelPlugin", Context.class, new XC_MethodHook() {
+                    "com.android.systemui.plugins.qs.QsPanelPlugin", Context.class, new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     try {
                         Object plug = p.args[0]; Context c = (Context) p.args[1];
@@ -235,7 +235,7 @@ public class Hook implements IXposedHookLoadPackage, IXposedHookZygoteInit {
         }
         Class<?> pg = XposedHelpers.findClassIfExists(C_PAGER, cl);
         if (pg == null) { log("MISSING " + C_PAGER); return; }
-        XposedHelpers.findAndHookMethod(pg, "loadQSPanelView", boolean.class, new XC_MethodHook() {
+        XposedHelpers.findAndHookMethod(pg, "loadQSPanelView", boolean.class, new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 try {
                     Object v = XposedHelpers.callMethod(p.thisObject, "getQSPanelView");

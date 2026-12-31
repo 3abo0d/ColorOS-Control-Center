@@ -20,6 +20,8 @@ final class ConnCard extends FrameLayout {
     private final TextView title, sub;
 
     final boolean wideCard;
+    private final FrameLayout discView;
+    private int fxKey = -1;
 
     ConnCard(Context c, final ClassLoader cl, Object tile, boolean wide, int w, int h) {
         super(c);
@@ -30,7 +32,9 @@ final class ConnCard extends FrameLayout {
         Glassify.apply(this, wide ? -1f : Math.round(34 * d), true, false);
         int dia = Math.round((wide ? 46 : 54) * d);
         FrameLayout disc = new FrameLayout(c);
+        discView = disc;
         discBg = new Overlay.GlassBg(0x44FFFFFF, -1);
+        discBg.flat = true;
         disc.setBackground(discBg);
         iconV = new Icons.V(c, "layout-grid", Color.WHITE);
         int inner = Math.round(dia * 0.64f);
@@ -104,6 +108,11 @@ final class ConnCard extends FrameLayout {
         String nm = Icons.nameFor(spec + " " + label.toLowerCase(Locale.ROOT));
         if (nm == null) nm = "layout-grid";
         boolean active = state == 2;
+        if ("plane".equals(nm)) {   // same source of truth as the main panel
+            active = android.provider.Settings.Global.getInt(getContext().getContentResolver(), android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+            state = active ? 2 : 1;
+            secondary = active ? "On" : "Off";
+        }
         iconV.setName(nm);
         iconV.setColor(Color.WHITE);
         discBg.setFill(active ? Icons.colorFor(nm) : 0x44FFFFFF);
@@ -119,5 +128,11 @@ final class ConnCard extends FrameLayout {
             sub.setText(ss);
         } else sub.setText(secondary);
         setAlpha(state == 0 ? 0.5f : 1f);
+        TileFx.skin(discView, null, nm, active);
+        if (state != 0) {
+            int now = active ? 1 : 0;
+            if (fxKey >= 0 && fxKey != now) TileFx.play(this, discView, iconV, new Overlay.SpecIcon(spec + " " + label.toLowerCase(Locale.ROOT), Color.WHITE), nm, active);
+            fxKey = now;
+        }
     }
 }

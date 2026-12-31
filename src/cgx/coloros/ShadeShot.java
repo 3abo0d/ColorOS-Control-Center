@@ -38,9 +38,9 @@ final class ShadeShot {
 
     static Bitmap last() { return last; }
 
-    static void request(final Context ctx, final int blurPct, final Done cb) {
+    static boolean request(final Context ctx, final int blurPct, final Done cb) {
         long now = SystemClock.uptimeMillis();
-        if (busy || now - lastAt < 300L) return;
+        if (busy || now - lastAt < 300L) return false;
         busy = true;
         lastAt = now;
         if (worker == null) {
@@ -55,7 +55,7 @@ final class ShadeShot {
                 if (out != null && !usable(out)) out = null;
                 if (out == null) { try { out = wallpaper(ctx); } catch (Throwable t) { Hook.log("shot: wallpaper failed: " + t); } }
                 if (out != null) {
-                    try { SnapBlur.blur(out, 1 + Math.round(Math.max(0, Math.min(100, blurPct)) / 100f * 5f)); } catch (Throwable t) { Hook.log("shot: blur " + t); }
+                    try { SnapBlur.blur(out, 3 + Math.round(Math.max(0, Math.min(100, blurPct)) / 100f * 8f)); } catch (Throwable t) { Hook.log("shot: blur " + t); }
                     last = out;
                 }
                 busy = false;
@@ -63,6 +63,7 @@ final class ShadeShot {
                 MAIN.post(new Runnable() { @Override public void run() { cb.on(fo); } });
             }
         });
+        return true;
     }
 
     /** False for an all-black capture (secure layers or a failed copy). */
