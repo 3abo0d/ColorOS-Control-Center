@@ -1,0 +1,90 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+index 704e635..179e0a4 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -4,5 +4,5 @@ android {
+     namespace = "cgx.coloros"
+     compileSdk = 34
+-    defaultConfig { applicationId = "cgx.coloros.cc"; minSdk = 29; targetSdk = 34; versionCode = 73; versionName = "4.27.1" }
++    defaultConfig { applicationId = "cgx.coloros.cc"; minSdk = 29; targetSdk = 34; versionCode = 74; versionName = "4.28.0" }
+     sourceSets { getByName("main") { manifest.srcFile("AndroidManifest.xml"); java.srcDirs("src"); assets.srcDirs("meta") } }
+     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+diff --git a/src/cgx/coloros/ConnCard.java b/src/cgx/coloros/ConnCard.java
+index 5b9ea5c..9ed6415 100644
+--- a/src/cgx/coloros/ConnCard.java
++++ b/src/cgx/coloros/ConnCard.java
+@@ -109,4 +109,9 @@ final class ConnCard extends FrameLayout {
+         if (nm == null) nm = "layout-grid";
+         boolean active = state == 2;
++        if ("plane".equals(nm)) {   // same source of truth as the main panel
++            active = android.provider.Settings.Global.getInt(getContext().getContentResolver(), android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
++            state = active ? 2 : 1;
++            secondary = active ? "On" : "Off";
++        }
+         iconV.setName(nm);
+         iconV.setColor(Color.WHITE);
+diff --git a/src/cgx/coloros/Overlay.java b/src/cgx/coloros/Overlay.java
+index b5331a8..61385f4 100644
+--- a/src/cgx/coloros/Overlay.java
++++ b/src/cgx/coloros/Overlay.java
+@@ -2249,4 +2249,5 @@ final class Overlay {
+                     out.add(own);
+                 }
++                Off.changed = () -> { main.removeCallbacks(refreshRun); main.postDelayed(refreshRun, 30); };
+             }
+             return out;
+@@ -2795,4 +2796,8 @@ final class Overlay {
+             boolean active = state == 2;
+             String spec = specOf(tile);
++            if ("plane".equals(Icons.nameFor(spec))) {
++                active = android.provider.Settings.Global.getInt(getContext().getContentResolver(), android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
++                state = active ? 2 : 1;
++            }
+             int focus = 0;   // the live Do Not Disturb mode: the tile's own state can lag behind it
+             if (HoldMenu.kind(tile) == 2) {
+@@ -2913,13 +2918,5 @@ final class Overlay {
+         }
+ 
+-        static int signalLevel(Context c) {
+-            try {
+-                android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);
+-                int sub = android.telephony.SubscriptionManager.getDefaultDataSubscriptionId();
+-                if (sub >= 0) tm = tm.createForSubscriptionId(sub);
+-                android.telephony.SignalStrength s = tm.getSignalStrength();
+-                return s == null ? 0 : s.getLevel();
+-            } catch (Throwable t) { return 4; }
+-        }
++        static int signalLevel(Context c) { return Off.signal(c); }
+ 
+         static String displayFallbackLabel(String spec) {
+diff --git a/src/cgx/coloros/StatusStrip.java b/src/cgx/coloros/StatusStrip.java
+index d91ce04..3b8e661 100644
+--- a/src/cgx/coloros/StatusStrip.java
++++ b/src/cgx/coloros/StatusStrip.java
+@@ -35,5 +35,9 @@ final class StatusStrip extends View {
+ 
+     void refresh() {
+-        Context c = getContext();
++        final Context c = getContext();
++        Off.worker().post(() -> { load(c); postInvalidate(); });
++    }
++
++    private void load(Context c) {
+         try {
+             Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+@@ -59,5 +63,4 @@ final class StatusStrip extends View {
+         try { ringer = ((AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).getRingerMode(); } catch (Throwable ignore) { }
+         try { rotLock = Settings.System.getInt(c.getContentResolver(), "accelerometer_rotation", 1) == 0; } catch (Throwable ignore) { }
+-        invalidate();
+     }
+ 
+diff --git a/src/cgx/coloros/TileFx.java b/src/cgx/coloros/TileFx.java
+index 7a97747..5d6a53f 100644
+--- a/src/cgx/coloros/TileFx.java
++++ b/src/cgx/coloros/TileFx.java
+@@ -104,4 +104,5 @@ final class TileFx extends Drawable {
+ 
+     static void play(final View host, final View disc, final View iconView, final Drawable icon, final String name, final boolean on) {
++        if ("plane".equals(name)) Off.watch("airplane " + (on ? "on" : "off"));
+         host.postDelayed(new Runnable() {
+             int tries;
