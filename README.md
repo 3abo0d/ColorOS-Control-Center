@@ -1,52 +1,50 @@
-# ColorOS Control Center — version 4.7.0 (version code 47)
+<p align="center"><img src="docs/logo.png" width="160" alt="ColorOS Control Center logo"></p>
 
-LSPosed module for ColorOS 16 / SystemUI 16.00.14 on OPPO CPH2781. Application ID remains `cgx.coloros.cc`; LSPosed scope remains `com.android.systemui`.
+<h1 align="center">ColorOS Control Center</h1>
 
-## v4.7.0 changes
+<p align="center">An iOS-style Control Center for ColorOS 16, built as an LSPosed module.</p>
 
-See V4.7.0-CHANGELOG.txt: in-panel output picker (phone / buds / watch) on the music page and media popup; smoother live-blur paging from the right bar; new "Live blur returns after paging" setting (Fast / Normal / 1 sec).
+<p align="center"><a href="https://github.com/3abo0d/ColorOS-Control-Center/releases/download/v0.1-stage1/ColorOS-CC-stage1.apk"><b>Download the latest APK (v4.28.0)</b></a></p>
 
-## v4.6.0 changes
+> **Where the latest code is:** the newest version, with the iOS-style icons, is on the [`ios-icons`](https://github.com/3abo0d/ColorOS-Control-Center/tree/ios-icons) branch. `main` holds the older 4.8.1 source. Build from `ios-icons`.
 
-Media popup uses neutral glass; page fly-in reverted to the previous version.
+## Features
 
-## v4.5.0 changes
+- Liquid glass tiles (GPU shader with blur, edge lensing and a lit rim) over a blurred backdrop
+- iOS-style icons with per-toggle animations: airplane, flashlight, ringer, Wi-Fi, Bluetooth and more
+- Menus that grow out of the tile you hold
+- Media card and player with an output picker (phone, buds, watch)
+- Ringer and Do Not Disturb: tap to cycle, hold for the menu
+- Built-in flashlight tile with a brightness slider
+- Connectivity page, live signal bars, editable layout, app shortcut tiles
+- Opens from the status icons on the right
 
-Lighter menu animations, shorter hold, rail haptic and tilt, new open and close motion, media popup fix.
+## Requirements
 
-## v4.4.0 changes
+- Rooted phone with LSPosed
+- ColorOS 16
+- Tested only on the OPPO CPH2781 with SystemUI 16.00.14. Other devices and builds may not work.
 
-See V4.4.0-CHANGELOG.txt: performance fixes for blur, sheet opening and background zoom.
+## Install
 
-## v4.3.0 changes
+1. Back up your phone and know how to disable an LSPosed module if System UI crashes.
+2. Install the APK.
+3. Enable the module in LSPosed with the scope **System UI** (`com.android.systemui`).
+4. Restart System UI or reboot.
 
-See V4.3.0-CHANGELOG.txt: live blur replaced by a captured, pre-blurred backdrop (one capture, one blur, no per-frame cost).
+To remove it, disable the module in LSPosed and restart System UI.
 
-## v4.2.0 changes
+## Reporting a problem
 
-See V4.2.0-CHANGELOG.txt: frozen blurred snapshot behind menus (fps-friendly), spring timings from the reference module.
+Open an [issue](https://github.com/3abo0d/ColorOS-Control-Center/issues) with your phone model, ColorOS version, SystemUI version, module version, the steps to reproduce it, and the LSPosed log.
 
-## v4.1.0 changes
+## Building
 
-See V4.1.0-CHANGELOG.txt: background depth zoom, fly-in / fly-out menus and sheets, page fly-in from the bar, glass glint, drag-to-close sheets, fly feel presets.
+Gradle 8.9 and Java 17: `gradle assembleDebug`. GitHub Actions builds every push.
 
-## v3.3.0 changes
+## Credits and notes
 
-- Stabilizes live glass during page motion by avoiding forced off-screen hardware layers while platform backdrop blur is enabled.
-- Removes the artificial page-opacity fade that caused visible brightness/color changes while swiping; adds a restrained page hinge tilt instead.
-- Adds sequential, lightly springing row entrances to tile menus and settings/add sheets.
-- Refines sheet tilt and the source-anchored menu expansion.
-- Gives the expanded media player a live backdrop-blur fallback when there is no active track/artwork, with a soft gradient fallback if the ROM denies backdrop blur.
-- Stops treating empty/stopped media sessions as active; paused sessions with real track metadata remain available.
-- Reorders the default full connectivity page to two compact hero cards followed by wide connectivity rows, while preserving user-saved layouts.
-
-## Preserved
-
-- Existing module package, LSPosed scope, signing configuration, fonts, tile preferences, edit behavior, and v3.2.0 connectivity-block fixes.
-- Existing user-customized connectivity ordering is not overwritten.
-
-## Build
-
-GitHub Actions uses Gradle 8.9 and Java 17. The workflow checks package `cgx.coloros.cc`, version code `46`, version name `4.6.0`, and APK signing.
-
-Device testing is still required for the live backdrop blur and animation feel on ColorOS 16.
+- Base icons: [Google Material Symbols](https://github.com/google/material-design-icons) (Apache 2.0), plus custom iOS-style icons drawn for this module
+- Font: [Inter](https://github.com/rsms/inter) (SIL OFL)
+- Not affiliated with Apple or OPPO.
+- Use at your own risk.
