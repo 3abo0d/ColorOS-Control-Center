@@ -5,6 +5,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      KEY_PASS: ${{ secrets.KEY_PASS }}
     steps:
       - uses: actions/checkout@v4
       - name: Apply pending source patch (if any) and commit the result back
@@ -24,6 +26,10 @@ jobs:
             git commit -qm "Apply source patch (built from this tree)"
             git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}" || echo "Could not push the applied patch back; building from the patched tree anyway."
           fi
+      - name: Restore signing key
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
+        run: echo "$KS" | base64 -d > cgx-release.jks
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4

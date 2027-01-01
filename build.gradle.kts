@@ -1,6 +1,6 @@
 plugins { id("com.android.application") version "8.5.2" }
 android {
-    signingConfigs { getByName("debug") { storeFile = file("cgx-release.jks"); storePassword = "cgx-pass-2026"; keyAlias = "cgx"; keyPassword = "cgx-pass-2026" } }
+    signingConfigs { getByName("debug") { storeFile = file("cgx-release.jks"); storePassword = System.getenv("KEY_PASS"); keyAlias = "cgx"; keyPassword = System.getenv("KEY_PASS") } }
     namespace = "cgx.coloros"
     compileSdk = 34
     defaultConfig { applicationId = "cgx.coloros.cc"; minSdk = 29; targetSdk = 34; versionCode = 75; versionName = "4.28.1" }
