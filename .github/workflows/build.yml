@@ -51,12 +51,14 @@ jobs:
           echo "APK verification passed ($VN / $VC). Signing uses cgx-release.jks via Gradle signingConfig."
       - uses: actions/upload-artifact@v4
         with: { name: coloros-cc-apk, path: ColorOS-CC-stage1.apk }
-      - name: Attach APK to release (only if tag exists)
+      - name: Publish a release for each new version
+        if: github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v0.1-stage1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.1-stage1 ColorOS-CC-stage1.apk --clobber --repo "$GITHUB_REPOSITORY"
+          VN=$(grep -o 'versionName = "[^"]*"' build.gradle.kts | cut -d'"' -f2)
+          if gh release view "v$VN" >/dev/null 2>&1; then
+            echo "v$VN is already released; bump versionName to publish a new one."
           else
-            echo 'Release v0.1-stage1 does not exist; APK is available in the Actions artifact.'
+            gh release create "v$VN" ColorOS-CC-stage1.apk --target "$GITHUB_SHA" --latest --title "ColorOS Control Center v$VN" --generate-notes
           fi
