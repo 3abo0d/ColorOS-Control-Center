@@ -4,7 +4,7 @@
 
 <p align="center">An iOS-style Control Center for ColorOS 16, built as an LSPosed module.</p>
 
-<p align="center"><a href="https://github.com/3abo0d/ColorOS-Control-Center/releases/download/v0.1-stage1/ColorOS-CC-stage1.apk"><b>Download the latest APK (v4.28.1)</b></a></p>
+<p align="center"><a href="https://github.com/3abo0d/ColorOS-Control-Center/releases/latest/download/ColorOS-CC-stage1.apk"><b>Download the latest APK (v4.28.1)</b></a></p>
 
 > **Where the latest code is:** the newest version, with the iOS-style icons, is on the [`ios-icons`](https://github.com/3abo0d/ColorOS-Control-Center/tree/ios-icons) branch. `main` holds the older 4.8.1 source. Build from `ios-icons`.
 
